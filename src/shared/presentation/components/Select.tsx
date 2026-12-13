@@ -20,6 +20,11 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
     <div className="flex flex-col gap-1.5">
       <label htmlFor={selectId} className="text-sm font-medium text-[var(--text-primary)]">
         {label}
+        {props.required ? (
+          <span className="ml-1 text-[var(--accent-text)]" aria-hidden="true">
+            *
+          </span>
+        ) : null}
       </label>
       <select
         ref={ref}

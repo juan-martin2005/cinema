@@ -20,11 +20,25 @@ function getInitialTheme(): ThemeMode {
   }
 }
 
-export function applyThemeToDocument(theme: ThemeMode): void {
+let transitionTimer: number | null = null;
+
+export function applyThemeToDocument(theme: ThemeMode, animate = false): void {
   if (typeof document === 'undefined') {
     return;
   }
   const root = document.documentElement;
+
+  if (animate && typeof window !== 'undefined') {
+    root.classList.add('theme-transitioning');
+    if (transitionTimer !== null) {
+      window.clearTimeout(transitionTimer);
+    }
+    transitionTimer = window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+      transitionTimer = null;
+    }, 300);
+  }
+
   if (theme === 'dark') {
     root.classList.add('dark');
   } else {
@@ -34,14 +48,14 @@ export function applyThemeToDocument(theme: ThemeMode): void {
 
 interface ThemeState {
   theme: ThemeMode;
-  setTheme: (theme: ThemeMode) => void;
+  setTheme: (theme: ThemeMode, animate?: boolean) => void;
   toggleTheme: () => void;
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: getInitialTheme(),
-  setTheme: (theme) => {
-    applyThemeToDocument(theme);
+  setTheme: (theme, animate = true) => {
+    applyThemeToDocument(theme, animate);
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);
     } catch {
@@ -51,6 +65,6 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
   toggleTheme: () => {
     const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
-    get().setTheme(next);
+    get().setTheme(next, true);
   },
 }));

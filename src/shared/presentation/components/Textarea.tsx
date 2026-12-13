@@ -20,6 +20,11 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     <div className="flex flex-col gap-1.5">
       <label htmlFor={textareaId} className="text-sm font-medium text-[var(--text-primary)]">
         {label}
+        {props.required ? (
+          <span className="ml-1 text-[var(--accent-text)]" aria-hidden="true">
+            *
+          </span>
+        ) : null}
       </label>
       <textarea
         ref={ref}

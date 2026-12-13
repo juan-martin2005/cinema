@@ -17,7 +17,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const theme = useThemeStore((s) => s.theme);
 
   useEffect(() => {
-    applyThemeToDocument(theme);
+    applyThemeToDocument(theme, false);
   }, [theme]);
 
   return (
