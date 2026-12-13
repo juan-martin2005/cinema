@@ -10,6 +10,7 @@ import { AppError } from '@/shared/domain/errors/AppError';
 import { Money } from '@/shared/domain/value-objects/Money';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
+import { ConfirmDialog } from '@/shared/presentation/components/ConfirmDialog';
 import {
   EmptyState,
   ErrorState,
@@ -20,10 +21,19 @@ import { ModalDialog } from '@/shared/presentation/components/ModalDialog';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
 
 const formatSchema = z.object({
-  name: z.string().trim().min(1, 'El nombre del formato es obligatorio.'),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'El nombre debe tener al menos 2 caracteres.')
+    .max(255, 'El nombre no puede superar los 255 caracteres.'),
   price: z
     .number({ message: 'Ingresa un precio valido.' })
-    .positive('El precio debe ser mayor a 0.'),
+    .positive('El precio debe ser mayor a 0.')
+    .max(1000, 'El precio no puede superar S/ 1,000.00.')
+    .refine(
+      (val) => Math.abs(val * 100 - Math.round(val * 100)) < 1e-6,
+      'El precio admite como maximo 2 decimales.',
+    ),
 });
 
 type FormatFormValues = z.infer<typeof formatSchema>;
@@ -35,6 +45,7 @@ export function AdminFormatsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingFormat, setEditingFormat] = useState<Format | null>(null);
   const [formatToDelete, setFormatToDelete] = useState<Format | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const formatsQuery = useQuery({
@@ -49,6 +60,8 @@ export function AdminFormatsPage() {
     formState: { errors, isSubmitting },
   } = useForm<FormatFormValues>({
     resolver: zodResolver(formatSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
     defaultValues: { name: '', price: 18 },
   });
 
@@ -83,6 +96,7 @@ export function AdminFormatsPage() {
 
   async function confirmDelete() {
     if (!formatToDelete) return;
+    setIsDeleting(true);
     try {
       const msg = await container.formats.manage.delete(formatToDelete.id);
       await queryClient.invalidateQueries({ queryKey: ['admin-formats'] });
@@ -94,6 +108,9 @@ export function AdminFormatsPage() {
         title: 'No se pudo eliminar',
         description: err instanceof AppError ? err.message : 'Error al eliminar el formato.',
       });
+      setFormatToDelete(null);
+    } finally {
+      setIsDeleting(false);
     }
   }
 
@@ -191,6 +208,8 @@ export function AdminFormatsPage() {
             label="Precio en PEN"
             type="number"
             step="0.01"
+            min="0.01"
+            max="1000"
             required
             error={errors.price?.message}
             {...register('price', { valueAsNumber: true })}
@@ -207,25 +226,28 @@ export function AdminFormatsPage() {
         </form>
       </ModalDialog>
 
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(formatToDelete)}
         onOpenChange={(open) => {
           if (!open) setFormatToDelete(null);
         }}
-        title="Eliminar formato"
+        tone="danger"
+        title="Eliminar formato de proyeccion"
         description={
-          formatToDelete ? `¿Deseas eliminar el formato ${formatToDelete.name}?` : undefined
+          formatToDelete
+            ? `Vas a eliminar definitivamente el formato ${formatToDelete.name}.`
+            : 'Vas a eliminar este formato.'
         }
-      >
-        <div className="mt-4 flex justify-end gap-3">
-          <Button variant="secondary" onClick={() => setFormatToDelete(null)}>
-            Cancelar
-          </Button>
-          <Button variant="danger" onClick={confirmDelete}>
-            Eliminar
-          </Button>
-        </div>
-      </ModalDialog>
+        details={[
+          'Los cines y funciones que dependan de este formato pueden impedir la eliminacion.',
+          'Esta accion no se puede deshacer.',
+        ]}
+        confirmLabel="Si, eliminar formato"
+        cancelLabel="Cancelar"
+        isLoading={isDeleting}
+        loadingLabel="Eliminando..."
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

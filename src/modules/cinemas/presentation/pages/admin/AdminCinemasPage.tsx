@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PencilSimple, Plus, Trash } from '@phosphor-icons/react';
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useMemo, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { container } from '@/app/di/container';
 import type { Cinema } from '@/modules/cinemas/domain/entities/Cinema';
@@ -11,6 +11,7 @@ import { Money } from '@/shared/domain/value-objects/Money';
 import { Badge } from '@/shared/presentation/components/Badge';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
+import { ConfirmDialog } from '@/shared/presentation/components/ConfirmDialog';
 import {
   EmptyState,
   ErrorState,
@@ -20,20 +21,45 @@ import { Input } from '@/shared/presentation/components/Input';
 import { ModalDialog } from '@/shared/presentation/components/ModalDialog';
 import { Textarea } from '@/shared/presentation/components/Textarea';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
+import {
+  optionalCoordinateSchema,
+  optionalHttpUrlSchema,
+} from '@/shared/presentation/validation/formValidators';
 
 const cinemaSchema = z.object({
-  name: z.string().trim().min(1, 'El nombre es obligatorio.'),
-  img: z.string().optional(),
-  address: z.string().trim().min(1, 'La direccion es obligatoria.'),
-  secondAddress: z.string().optional(),
-  city: z.string().trim().min(1, 'La ciudad es obligatoria.'),
-  latitude: z.string().optional(),
-  longitude: z.string().optional(),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'El nombre debe tener al menos 2 caracteres.')
+    .max(255, 'El nombre no puede superar los 255 caracteres.'),
+  img: optionalHttpUrlSchema,
+  address: z
+    .string()
+    .trim()
+    .min(5, 'La direccion debe tener al menos 5 caracteres.')
+    .max(255, 'La direccion no puede superar los 255 caracteres.'),
+  secondAddress: z
+    .string()
+    .trim()
+    .max(255, 'La referencia no puede superar los 255 caracteres.')
+    .optional(),
+  city: z
+    .string()
+    .trim()
+    .min(2, 'La ciudad debe tener al menos 2 caracteres.')
+    .max(255, 'La ciudad no puede superar los 255 caracteres.'),
+  latitude: optionalCoordinateSchema(-90, 90, 'La latitud'),
+  longitude: optionalCoordinateSchema(-180, 180, 'La longitud'),
   roomQuantity: z
     .number({ message: 'Ingresa una cantidad valida.' })
     .int('Debe ser un numero entero.')
-    .min(0, 'La cantidad debe ser 0 o mayor.'),
-  description: z.string().optional(),
+    .min(0, 'La cantidad debe ser 0 o mayor.')
+    .max(50, 'La cantidad no puede superar 50 salas.'),
+  description: z
+    .string()
+    .trim()
+    .max(1000, 'La descripcion no puede superar los 1000 caracteres.')
+    .optional(),
 });
 
 type CinemaFormValues = z.infer<typeof cinemaSchema>;
@@ -42,10 +68,12 @@ export function AdminCinemasPage() {
   const queryClient = useQueryClient();
   const pushToast = useToastStore((s) => s.pushToast);
 
+  const [searchFilter, setSearchFilter] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCinema, setEditingCinema] = useState<Cinema | null>(null);
   const [selectedFormatIds, setSelectedFormatIds] = useState<number[]>([]);
   const [cinemaToDelete, setCinemaToDelete] = useState<Cinema | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const cinemasQuery = useQuery({
@@ -58,13 +86,28 @@ export function AdminCinemasPage() {
     queryFn: () => container.formats.manage.getAll(),
   });
 
+  const filteredCinemas = useMemo(() => {
+    const q = searchFilter.trim().toLowerCase();
+    const list = cinemasQuery.data ?? [];
+    if (!q) return list;
+    return list.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.city.toLowerCase().includes(q) ||
+        c.address.toLowerCase().includes(q),
+    );
+  }, [cinemasQuery.data, searchFilter]);
+
   const {
     register,
     handleSubmit,
     reset,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<CinemaFormValues>({
     resolver: zodResolver(cinemaSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
     defaultValues: {
       name: '',
       img: '',
@@ -77,6 +120,18 @@ export function AdminCinemasPage() {
       description: '',
     },
   });
+
+  const watchedImg = useWatch({ control, name: 'img', defaultValue: '' });
+  const validPreviewUrl = useMemo(() => {
+    const trimmed = watchedImg?.trim() ?? '';
+    if (!trimmed) return null;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : null;
+    } catch {
+      return null;
+    }
+  }, [watchedImg]);
 
   function openCreate() {
     setEditingCinema(null);
@@ -122,20 +177,20 @@ export function AdminCinemasPage() {
 
   async function onSubmit(values: CinemaFormValues) {
     setFormError(null);
-    const lat = values.latitude?.trim() ? Number(values.latitude) : null;
-    const lng = values.longitude?.trim() ? Number(values.longitude) : null;
+    const lat = values.latitude.trim() ? Number(values.latitude) : null;
+    const lng = values.longitude.trim() ? Number(values.longitude) : null;
 
     const payload = {
       name: values.name,
-      img: values.img ?? null,
+      img: values.img.trim() || null,
       address: values.address,
-      secondAddress: values.secondAddress ?? null,
+      secondAddress: values.secondAddress?.trim() || null,
       city: values.city,
       latitude: lat !== null && Number.isFinite(lat) ? lat : null,
       longitude: lng !== null && Number.isFinite(lng) ? lng : null,
       formatIds: selectedFormatIds,
       roomQuantity: values.roomQuantity,
-      description: values.description ?? null,
+      description: values.description?.trim() || null,
     };
 
     try {
@@ -154,6 +209,7 @@ export function AdminCinemasPage() {
 
   async function confirmDelete() {
     if (!cinemaToDelete) return;
+    setIsDeleting(true);
     try {
       const msg = await container.cinemas.save.delete(cinemaToDelete.id);
       await queryClient.invalidateQueries({ queryKey: ['admin-cinemas'] });
@@ -166,6 +222,9 @@ export function AdminCinemasPage() {
         title: 'No se pudo eliminar',
         description: err instanceof AppError ? err.message : 'Error al eliminar el cine.',
       });
+      setCinemaToDelete(null);
+    } finally {
+      setIsDeleting(false);
     }
   }
 
@@ -184,6 +243,22 @@ export function AdminCinemasPage() {
         </Button>
       </div>
 
+      {cinemasQuery.isSuccess && cinemasQuery.data.length > 0 ? (
+        <Card className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-end">
+          <div className="w-full max-w-md">
+            <Input
+              label="Buscar cine por nombre, ciudad o direccion"
+              placeholder="Ejemplo: Lima, San Miguel..."
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+            />
+          </div>
+          <span className="tabular-nums text-xs text-[var(--text-secondary)]">
+            Mostrando {filteredCinemas.length} de {cinemasQuery.data.length} sedes
+          </span>
+        </Card>
+      ) : null}
+
       {cinemasQuery.isPending ? <LoadingState label="Cargando cines..." /> : null}
       {cinemasQuery.isError ? (
         <ErrorState
@@ -196,16 +271,27 @@ export function AdminCinemasPage() {
         />
       ) : null}
 
-      {cinemasQuery.isSuccess && cinemasQuery.data.length === 0 ? (
+      {cinemasQuery.isSuccess && filteredCinemas.length === 0 ? (
         <EmptyState
-          title="Sin cines registrados"
-          description="Agrega el primer complejo para crear salas y funciones."
+          title="No hay cines para mostrar"
+          description={
+            cinemasQuery.data.length === 0
+              ? 'Agrega el primer complejo para crear salas y funciones.'
+              : 'Limpia el buscador para ver todas las sedes registradas.'
+          }
+          action={
+            searchFilter ? (
+              <Button variant="secondary" onClick={() => setSearchFilter('')}>
+                Ver todos los cines
+              </Button>
+            ) : undefined
+          }
         />
       ) : null}
 
-      {cinemasQuery.isSuccess && cinemasQuery.data.length > 0 ? (
+      {cinemasQuery.isSuccess && filteredCinemas.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {cinemasQuery.data.map((cinema) => (
+          {filteredCinemas.map((cinema) => (
             <Card key={cinema.id} className="flex flex-col justify-between gap-4 p-5">
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -268,23 +354,58 @@ export function AdminCinemasPage() {
               error={errors.address?.message}
               {...register('address')}
             />
-            <Input label="Referencia / Segunda direccion" {...register('secondAddress')} />
+            <Input
+              label="Referencia / Segunda direccion"
+              error={errors.secondAddress?.message}
+              {...register('secondAddress')}
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Input
               label="Cantidad de salas"
               type="number"
+              min={0}
+              max={50}
               required
               error={errors.roomQuantity?.message}
               {...register('roomQuantity', { valueAsNumber: true })}
             />
-            <Input label="Latitud (opcional)" {...register('latitude')} />
-            <Input label="Longitud (opcional)" {...register('longitude')} />
+            <Input
+              label="Latitud (opcional)"
+              placeholder="-12.0464"
+              error={errors.latitude?.message}
+              {...register('latitude')}
+            />
+            <Input
+              label="Longitud (opcional)"
+              placeholder="-77.0428"
+              error={errors.longitude?.message}
+              {...register('longitude')}
+            />
           </div>
 
-          <Input label="URL de imagen (opcional)" {...register('img')} />
-          <Textarea label="Descripcion (opcional)" {...register('description')} />
+          <Input
+            label="URL de imagen (opcional)"
+            type="url"
+            placeholder="https://..."
+            error={errors.img?.message}
+            {...register('img')}
+          />
+          {validPreviewUrl ? (
+            <div className="aspect-[16/9] max-w-xs overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
+              <img
+                src={validPreviewUrl}
+                alt="Vista previa de la sede"
+                className="h-full w-full object-cover"
+              />
+            </div>
+          ) : null}
+          <Textarea
+            label="Descripcion (opcional)"
+            error={errors.description?.message}
+            {...register('description')}
+          />
 
           <div className="space-y-2">
             <p className="text-sm font-medium text-[var(--text-primary)]">Formatos disponibles</p>
@@ -319,27 +440,29 @@ export function AdminCinemasPage() {
         </form>
       </ModalDialog>
 
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(cinemaToDelete)}
         onOpenChange={(open) => {
           if (!open) setCinemaToDelete(null);
         }}
-        title="Eliminar cine"
+        tone="danger"
+        title="Eliminar complejo de cine"
         description={
           cinemaToDelete
-            ? `¿Seguro que deseas eliminar ${cinemaToDelete.name}?`
-            : undefined
+            ? `Vas a eliminar definitivamente la sede ${cinemaToDelete.name}.`
+            : 'Vas a eliminar esta sede.'
         }
-      >
-        <div className="mt-4 flex justify-end gap-3">
-          <Button variant="secondary" onClick={() => setCinemaToDelete(null)}>
-            Cancelar
-          </Button>
-          <Button variant="danger" onClick={confirmDelete}>
-            Eliminar
-          </Button>
-        </div>
-      </ModalDialog>
+        details={[
+          'Se perdera la configuracion del complejo y su asociacion con formatos.',
+          'Si existen salas o funciones activas asociadas, el backend rechazara la operacion.',
+          'Esta accion no se puede deshacer.',
+        ]}
+        confirmLabel="Si, eliminar cine"
+        cancelLabel="Cancelar"
+        isLoading={isDeleting}
+        loadingLabel="Eliminando..."
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

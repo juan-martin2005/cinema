@@ -8,6 +8,7 @@ interface SeatMapGridProps {
   selectedSeatIds: string[];
   maxSeats: number;
   onToggleSeat: (seatId: string) => void;
+  readOnly?: boolean;
 }
 
 export function SeatMapGrid({
@@ -16,6 +17,7 @@ export function SeatMapGrid({
   selectedSeatIds,
   maxSeats,
   onToggleSeat,
+  readOnly = false,
 }: SeatMapGridProps) {
   const occupiedSet = useMemo(() => new Set(occupiedSeatLabels), [occupiedSeatLabels]);
   const selectedSet = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
@@ -100,35 +102,37 @@ export function SeatMapGrid({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-center gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 text-xs font-medium text-[var(--text-primary)]">
-        <div className="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-6 w-6 items-center justify-center rounded border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[10px]"
-          >
-            1
-          </span>
-          <span>Disponible</span>
+      {!readOnly ? (
+        <div className="flex flex-wrap items-center justify-center gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 text-xs font-medium text-[var(--text-primary)]">
+          <div className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-6 w-6 items-center justify-center rounded border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[10px]"
+            >
+              1
+            </span>
+            <span>Disponible</span>
+          </div>
+          <div className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-6 w-6 items-center justify-center rounded bg-[var(--seat-selected-bg)] text-[var(--seat-selected-fg)]"
+            >
+              <Check size={12} weight="bold" />
+            </span>
+            <span>Seleccionado</span>
+          </div>
+          <div className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-6 w-6 items-center justify-center rounded border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+            >
+              <Lock size={12} weight="bold" />
+            </span>
+            <span>Ocupado</span>
+          </div>
         </div>
-        <div className="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-6 w-6 items-center justify-center rounded bg-[var(--seat-selected-bg)] text-[var(--seat-selected-fg)]"
-          >
-            <Check size={12} weight="bold" />
-          </span>
-          <span>Seleccionado</span>
-        </div>
-        <div className="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-6 w-6 items-center justify-center rounded border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-          >
-            <Lock size={12} weight="bold" />
-          </span>
-          <span>Ocupado</span>
-        </div>
-      </div>
+      ) : null}
 
       <div className="mx-auto max-w-md text-center">
         <div className="mx-auto h-2 w-full rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
@@ -180,6 +184,19 @@ export function SeatMapGrid({
                       ? 'seleccionado'
                       : 'disponible';
 
+                  if (readOnly) {
+                    return (
+                      <span
+                        key={seat.id}
+                        aria-label={`Fila ${seat.row}, asiento ${seat.number}`}
+                        title={seat.label}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-primary)] tabular-nums sm:h-10 sm:w-10"
+                      >
+                        {seat.number}
+                      </span>
+                    );
+                  }
+
                   return (
                     <button
                       key={seat.id}
@@ -223,9 +240,15 @@ export function SeatMapGrid({
         </div>
       </div>
 
-      <p aria-live="polite" className="text-center text-xs text-[var(--text-secondary)]">
-        Seleccionados: {selectedSeatIds.length} de {maxSeats} asientos permitidos.
-      </p>
+      {readOnly ? (
+        <p className="tabular-nums text-center text-xs text-[var(--text-secondary)]">
+          Total: {seats.length} butacas distribuidas en {rows.length} filas.
+        </p>
+      ) : (
+        <p aria-live="polite" className="text-center text-xs text-[var(--text-secondary)]">
+          Seleccionados: {selectedSeatIds.length} de {maxSeats} asientos permitidos.
+        </p>
+      )}
     </div>
   );
 }

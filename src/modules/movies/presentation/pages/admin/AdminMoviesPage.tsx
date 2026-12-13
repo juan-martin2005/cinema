@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PencilSimple, Plus } from '@phosphor-icons/react';
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useEffect, useMemo, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { container } from '@/app/di/container';
 import type { Movie } from '@/modules/movies/domain/entities/Movie';
@@ -18,28 +18,66 @@ import {
 import { Input } from '@/shared/presentation/components/Input';
 import { ModalDialog } from '@/shared/presentation/components/ModalDialog';
 import { Pagination } from '@/shared/presentation/components/Pagination';
+import { PosterImage } from '@/shared/presentation/components/PosterImage';
+import { Select } from '@/shared/presentation/components/Select';
 import { Textarea } from '@/shared/presentation/components/Textarea';
+import { useDebouncedValue } from '@/shared/presentation/hooks/useDebouncedValue';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
 
+const MAX_POSTER_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+const QUICK_CLASSIFICATIONS = ['ATP', '+14', '+18'] as const;
+
 const movieSchema = z.object({
-  title: z.string().trim().min(1, 'El titulo es obligatorio.'),
-  description: z.string().trim().min(1, 'La descripcion es obligatoria.'),
-  classification: z.string().trim().min(1, 'La clasificacion es obligatoria.'),
+  title: z
+    .string()
+    .trim()
+    .min(1, 'El titulo es obligatorio.')
+    .max(255, 'El titulo no puede superar los 255 caracteres.'),
+  description: z
+    .string()
+    .trim()
+    .min(10, 'La sinopsis debe tener al menos 10 caracteres.')
+    .max(255, 'La sinopsis no puede superar los 255 caracteres.'),
+  classification: z
+    .string()
+    .trim()
+    .min(1, 'La clasificacion es obligatoria.')
+    .max(255, 'La clasificacion no puede superar los 255 caracteres.'),
   duration: z
     .number({ message: 'Ingresa una duracion valida en minutos.' })
     .int('La duracion debe ser un numero entero.')
-    .positive('La duracion debe ser mayor a 0 minutos.'),
-  genre: z.string().trim().min(1, 'El genero es obligatorio.'),
+    .min(1, 'La duracion debe ser mayor a 0 minutos.')
+    .max(600, 'La duracion no puede superar los 600 minutos.'),
+  genre: z
+    .string()
+    .trim()
+    .min(2, 'El genero debe tener al menos 2 caracteres.')
+    .max(255, 'El genero no puede superar los 255 caracteres.'),
   isNewRelease: z.boolean(),
   isPreSale: z.boolean(),
   openingDate: z.string().optional(),
 });
 
 type MovieFormValues = z.infer<typeof movieSchema>;
+type ReleaseTagFilter = 'all' | 'new' | 'presale' | 'regular';
 
 function toInputDateTime(iso: string | null): string {
   if (!iso) return '';
   return iso.slice(0, 16);
+}
+
+function validatePosterFile(file: File | null, isRequired: boolean): string | null {
+  if (!file) {
+    return isRequired ? 'Selecciona una imagen para el poster de la pelicula.' : null;
+  }
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+    return 'Formato no permitido. Usa una imagen JPG, PNG, WebP o AVIF.';
+  }
+  if (file.size > MAX_POSTER_BYTES) {
+    return 'La imagen supera el limite permitido de 5 MB.';
+  }
+  return null;
 }
 
 export function AdminMoviesPage() {
@@ -47,23 +85,76 @@ export function AdminMoviesPage() {
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [page, setPage] = useState(0);
+  const [titleFilter, setTitleFilter] = useState('');
+  const [genreFilter, setGenreFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState<ReleaseTagFilter>('all');
+  const debouncedTitle = useDebouncedValue(titleFilter, 300);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingMovie, setEditingMovie] = useState<Movie | null>(null);
   const [posterFile, setPosterFile] = useState<File | null>(null);
+  const [posterError, setPosterError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const moviesQuery = useQuery({
-    queryKey: ['admin-movies', page],
-    queryFn: () => container.movies.search.execute({ page, size: 12 }),
+  const genresCatalogQuery = useQuery({
+    queryKey: ['movies', 'genres-catalog'],
+    queryFn: () => container.movies.search.execute({ page: 0, size: 100 }),
+    staleTime: 5 * 60_000,
   });
+
+  const availableGenres = useMemo(() => {
+    const set = new Set<string>();
+    for (const movie of genresCatalogQuery.data?.items ?? []) {
+      if (movie.genre.trim()) set.add(movie.genre.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [genresCatalogQuery.data?.items]);
+
+  const moviesQuery = useQuery({
+    queryKey: ['admin-movies', page, debouncedTitle, genreFilter],
+    queryFn: () =>
+      container.movies.search.execute({
+        page,
+        size: 12,
+        title: debouncedTitle,
+        genre: genreFilter || undefined,
+      }),
+  });
+
+  const visibleMovies = useMemo(() => {
+    const items = moviesQuery.data?.items ?? [];
+    if (tagFilter === 'new') return items.filter((m) => m.isNewRelease);
+    if (tagFilter === 'presale') return items.filter((m) => m.isPreSale);
+    if (tagFilter === 'regular') return items.filter((m) => !m.isNewRelease && !m.isPreSale);
+    return items;
+  }, [moviesQuery.data?.items, tagFilter]);
+
+  const posterObjectUrl = useMemo(
+    () => (posterFile ? URL.createObjectURL(posterFile) : null),
+    [posterFile],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (posterObjectUrl) {
+        URL.revokeObjectURL(posterObjectUrl);
+      }
+    };
+  }, [posterObjectUrl]);
+
+  const previewUrl = posterObjectUrl ?? editingMovie?.posterUrl ?? null;
 
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<MovieFormValues>({
     resolver: zodResolver(movieSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
     defaultValues: {
       title: '',
       description: '',
@@ -76,9 +167,13 @@ export function AdminMoviesPage() {
     },
   });
 
+  const descriptionValue = useWatch({ control, name: 'description', defaultValue: '' });
+  const classificationValue = useWatch({ control, name: 'classification', defaultValue: 'ATP' });
+
   function openCreate() {
     setEditingMovie(null);
     setPosterFile(null);
+    setPosterError(null);
     setFormError(null);
     reset({
       title: '',
@@ -96,6 +191,7 @@ export function AdminMoviesPage() {
   function openEdit(movie: Movie) {
     setEditingMovie(movie);
     setPosterFile(null);
+    setPosterError(null);
     setFormError(null);
     reset({
       title: movie.title,
@@ -110,8 +206,20 @@ export function AdminMoviesPage() {
     setModalOpen(true);
   }
 
+  function handlePosterChange(file: File | null) {
+    setPosterFile(file);
+    setPosterError(validatePosterFile(file, !editingMovie));
+  }
+
   async function onSubmit(values: MovieFormValues) {
     setFormError(null);
+    const fileValidationError = validatePosterFile(posterFile, !editingMovie);
+    if (fileValidationError) {
+      setPosterError(fileValidationError);
+      return;
+    }
+    setPosterError(null);
+
     const openingDate =
       values.openingDate && values.openingDate.trim()
         ? `${values.openingDate.trim()}:00`
@@ -132,6 +240,7 @@ export function AdminMoviesPage() {
 
       await queryClient.invalidateQueries({ queryKey: ['admin-movies'] });
       await queryClient.invalidateQueries({ queryKey: ['movies'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-summary-movies'] });
       pushToast({ variant: 'success', title: 'Pelicula guardada', description: msg });
       setModalOpen(false);
     } catch (err) {
@@ -154,6 +263,43 @@ export function AdminMoviesPage() {
         </Button>
       </div>
 
+      <Card className="grid grid-cols-1 gap-4 p-4 md:grid-cols-3">
+        <Input
+          label="Buscar por titulo"
+          placeholder="Ejemplo: Oppenheimer..."
+          value={titleFilter}
+          onChange={(e) => {
+            setTitleFilter(e.target.value);
+            setPage(0);
+          }}
+        />
+        <Select
+          label="Filtrar por genero"
+          value={genreFilter}
+          onChange={(e) => {
+            setGenreFilter(e.target.value);
+            setPage(0);
+          }}
+        >
+          <option value="">Todos los generos</option>
+          {availableGenres.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="Etiqueta en pagina actual"
+          value={tagFilter}
+          onChange={(e) => setTagFilter(e.target.value as ReleaseTagFilter)}
+        >
+          <option value="all">Todas</option>
+          <option value="new">Estreno</option>
+          <option value="presale">Preventa</option>
+          <option value="regular">Regular</option>
+        </Select>
+      </Card>
+
       {moviesQuery.isPending ? <LoadingState label="Cargando peliculas..." /> : null}
       {moviesQuery.isError ? (
         <ErrorState
@@ -166,21 +312,36 @@ export function AdminMoviesPage() {
         />
       ) : null}
 
-      {moviesQuery.isSuccess && moviesQuery.data.items.length === 0 ? (
+      {moviesQuery.isSuccess && visibleMovies.length === 0 ? (
         <EmptyState
-          title="No hay peliculas registradas"
-          description="Crea la primera pelicula para comenzar a programar funciones."
+          title="No hay peliculas con esos criterios"
+          description="Ajusta la busqueda o crea una nueva pelicula."
+          action={
+            titleFilter || genreFilter || tagFilter !== 'all' ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setTitleFilter('');
+                  setGenreFilter('');
+                  setTagFilter('all');
+                  setPage(0);
+                }}
+              >
+                Limpiar filtros
+              </Button>
+            ) : undefined
+          }
         />
       ) : null}
 
-      {moviesQuery.isSuccess && moviesQuery.data.items.length > 0 ? (
+      {moviesQuery.isSuccess && visibleMovies.length > 0 ? (
         <>
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-[var(--bg-subtle)] text-xs uppercase text-[var(--text-secondary)]">
                   <tr>
-                    <th className="px-4 py-3">Titulo</th>
+                    <th className="px-4 py-3">Pelicula</th>
                     <th className="px-4 py-3">Genero</th>
                     <th className="px-4 py-3">Clasificacion</th>
                     <th className="px-4 py-3">Duracion</th>
@@ -189,10 +350,23 @@ export function AdminMoviesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {moviesQuery.data.items.map((movie) => (
+                  {visibleMovies.map((movie) => (
                     <tr key={movie.id}>
-                      <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
-                        {movie.title}
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="h-14 w-10 shrink-0 overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
+                            <PosterImage
+                              src={movie.posterUrl}
+                              alt={`Poster de ${movie.title}`}
+                              title={movie.title}
+                              width={40}
+                              height={56}
+                            />
+                          </div>
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {movie.title}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-[var(--text-secondary)]">{movie.genre}</td>
                       <td className="px-4 py-3">{movie.classification}</td>
@@ -247,26 +421,61 @@ export function AdminMoviesPage() {
           <Textarea
             label="Sinopsis"
             required
+            hint={`${descriptionValue.trim().length}/255 caracteres`}
             error={errors.description?.message}
             {...register('description')}
           />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Input
-              label="Clasificacion"
-              required
-              placeholder="ATP, +14, +18"
-              error={errors.classification?.message}
-              {...register('classification')}
-            />
+            <div className="space-y-1.5">
+              <Input
+                label="Clasificacion"
+                required
+                placeholder="ATP, +14, +18"
+                error={errors.classification?.message}
+                {...register('classification')}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_CLASSIFICATIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setValue('classification', item, { shouldValidate: true })}
+                    className={`rounded border px-2 py-0.5 text-xs font-medium ${
+                      classificationValue === item
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
             <Input
               label="Duracion (min)"
               type="number"
+              min={1}
+              max={600}
               required
               error={errors.duration?.message}
               {...register('duration', { valueAsNumber: true })}
             />
-            <Input label="Genero" required error={errors.genre?.message} {...register('genre')} />
+            <div>
+              <Input
+                label="Genero"
+                required
+                list="movie-genres-list"
+                placeholder="Accion, Drama..."
+                error={errors.genre?.message}
+                {...register('genre')}
+              />
+              <datalist id="movie-genres-list">
+                {availableGenres.map((genre) => (
+                  <option key={genre} value={genre} />
+                ))}
+              </datalist>
+            </div>
           </div>
 
           <Input
@@ -287,17 +496,48 @@ export function AdminMoviesPage() {
             </label>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="movie-poster-input" className="text-sm font-medium text-[var(--text-primary)]">
-              Poster {editingMovie ? '(opcional al actualizar)' : '(obligatorio, max. 5 MB)'}
-            </label>
-            <input
-              id="movie-poster-input"
-              type="file"
-              accept="image/*"
-              onChange={(e) => setPosterFile(e.target.files?.[0] ?? null)}
-              className="block w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2 text-sm"
-            />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <label
+                htmlFor="movie-poster-input"
+                className="text-sm font-medium text-[var(--text-primary)]"
+              >
+                Poster {editingMovie ? '(opcional al actualizar)' : '(obligatorio, max. 5 MB)'}
+              </label>
+              <input
+                id="movie-poster-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                aria-invalid={posterError ? 'true' : undefined}
+                aria-describedby={posterError ? 'movie-poster-error' : undefined}
+                onChange={(e) => handlePosterChange(e.target.files?.[0] ?? null)}
+                className={`block w-full rounded-lg border bg-[var(--bg-surface)] p-2 text-sm ${
+                  posterError ? 'border-[var(--status-error-fg)]' : 'border-[var(--border-strong)]'
+                }`}
+              />
+              <p className="text-xs text-[var(--text-secondary)]">
+                Formatos aceptados: JPG, PNG, WebP o AVIF. Tamano maximo: 5 MB.
+              </p>
+              {posterError ? (
+                <p
+                  id="movie-poster-error"
+                  role="alert"
+                  className="text-xs font-medium text-[var(--status-error-fg)]"
+                >
+                  {posterError}
+                </p>
+              ) : null}
+            </div>
+
+            {previewUrl ? (
+              <div className="h-28 w-20 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
+                <img
+                  src={previewUrl}
+                  alt="Vista previa del poster"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            ) : null}
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
