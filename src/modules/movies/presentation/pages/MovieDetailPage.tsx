@@ -75,19 +75,21 @@ export function MovieDetailPage() {
       </div>
 
       <Card className="overflow-hidden">
-        <div className="grid grid-cols-1 md:grid-cols-[280px_1fr]">
-          <div className="aspect-[2/3] w-full bg-[var(--bg-subtle)]">
-            <PosterImage
-              src={movie.posterUrl}
-              alt={`Poster de ${movie.title}`}
-              title={movie.title}
-              width={420}
-              height={630}
-              priority
-            />
+        <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] md:grid-cols-[200px_1fr]">
+          <div className="mx-auto mt-4 w-44 overflow-hidden rounded-lg sm:mx-0 sm:mt-0 sm:w-full sm:rounded-none">
+            <div className="aspect-[2/3] w-full bg-[var(--bg-subtle)] sm:h-full">
+              <PosterImage
+                src={movie.posterUrl}
+                alt={`Poster de ${movie.title}`}
+                title={movie.title}
+                width={300}
+                height={450}
+                priority
+              />
+            </div>
           </div>
 
-          <div className="space-y-5 p-6 sm:p-8">
+          <div className="space-y-4 p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="neutral">{movie.classification}</Badge>
               <Badge tone="neutral">
@@ -99,7 +101,7 @@ export function MovieDetailPage() {
             </div>
 
             <div className="space-y-2">
-              <h1 className="font-display text-3xl font-bold text-[var(--text-primary)] sm:text-4xl">
+              <h1 className="font-display text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
                 {movie.title}
               </h1>
               <p className="text-sm font-medium text-[var(--text-secondary)]">

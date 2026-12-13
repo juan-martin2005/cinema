@@ -25,29 +25,31 @@ export function MovieCard({
             src={movie.posterUrl}
             alt={`Poster de ${movie.title}`}
             title={movie.title}
-            width={400}
-            height={600}
+            width={300}
+            height={450}
             priority={priority}
             className="transition-transform duration-300 group-hover:scale-[1.02]"
           />
         </div>
 
-        <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-1 flex-col justify-between gap-2 p-3">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               <Badge tone="neutral">{movie.classification}</Badge>
               {movie.isNewRelease ? <Badge tone="accent">Estreno</Badge> : null}
               {movie.isPreSale ? <Badge tone="warning">Preventa</Badge> : null}
             </div>
 
-            <h2 className="font-display text-lg leading-snug font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)]">
+            <h2 className="line-clamp-2 font-display text-sm leading-snug font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)] sm:text-base">
               {movie.title}
             </h2>
 
-            <p className="text-xs font-medium text-[var(--text-secondary)]">{movie.genre}</p>
+            <p className="line-clamp-1 text-xs font-medium text-[var(--text-secondary)]">
+              {movie.genre}
+            </p>
           </div>
 
-          <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-xs text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1 tabular-nums">
               <Clock size={14} aria-hidden="true" />
               {movie.durationMinutes} min

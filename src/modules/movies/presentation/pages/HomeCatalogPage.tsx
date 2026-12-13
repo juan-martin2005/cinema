@@ -67,6 +67,13 @@ export function HomeCatalogPage() {
       ? filteredItems[0]
       : undefined;
 
+  const gridItems = useMemo(() => {
+    if (featuredMovie && filteredItems.length > 1) {
+      return filteredItems.filter((movie) => movie.id !== featuredMovie.id);
+    }
+    return filteredItems;
+  }, [featuredMovie, filteredItems]);
+
   return (
     <div className="space-y-8">
       <section aria-labelledby="catalog-heading" className="space-y-4">
@@ -92,19 +99,21 @@ export function HomeCatalogPage() {
 
         {featuredMovie ? (
           <Card className="overflow-hidden">
-            <div className="grid grid-cols-1 md:grid-cols-[240px_1fr]">
-              <div className="aspect-[2/3] w-full bg-[var(--bg-subtle)] md:h-full">
-                <PosterImage
-                  src={featuredMovie.posterUrl}
-                  alt={`Poster de ${featuredMovie.title}`}
-                  title={featuredMovie.title}
-                  width={360}
-                  height={540}
-                  priority
-                />
+            <div className="grid grid-cols-1 sm:grid-cols-[165px_1fr] md:grid-cols-[185px_1fr]">
+              <div className="mx-auto mt-4 w-40 overflow-hidden rounded-lg sm:mx-0 sm:mt-0 sm:w-full sm:rounded-none">
+                <div className="aspect-[2/3] w-full bg-[var(--bg-subtle)] sm:h-full">
+                  <PosterImage
+                    src={featuredMovie.posterUrl}
+                    alt={`Poster de ${featuredMovie.title}`}
+                    title={featuredMovie.title}
+                    width={260}
+                    height={390}
+                    priority
+                  />
+                </div>
               </div>
-              <div className="flex flex-col justify-between gap-4 p-6 sm:p-8">
-                <div className="space-y-3">
+              <div className="flex flex-col justify-between gap-4 p-5 sm:p-6">
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone="accent">En cartelera</Badge>
                     <Badge tone="neutral">{featuredMovie.classification}</Badge>
@@ -112,7 +121,7 @@ export function HomeCatalogPage() {
                     {featuredMovie.isNewRelease ? <Badge tone="accent">Estreno</Badge> : null}
                     {featuredMovie.isPreSale ? <Badge tone="warning">Preventa</Badge> : null}
                   </div>
-                  <h2 className="font-display text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+                  <h2 className="font-display text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
                     {featuredMovie.title}
                   </h2>
                   <p className="text-sm font-medium text-[var(--text-secondary)]">
@@ -141,7 +150,7 @@ export function HomeCatalogPage() {
       </section>
 
       <section aria-label="Filtros de cartelera" className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 md:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
           <Input
             label="Buscar por titulo"
             placeholder="Ejemplo: Dune, Interstellar..."
@@ -166,7 +175,7 @@ export function HomeCatalogPage() {
               </option>
             ))}
           </Select>
-          <div className="flex flex-col justify-end gap-1.5">
+          <div className="flex flex-col justify-end gap-1.5 md:col-span-2 lg:col-span-1">
             <span className="text-sm font-medium text-[var(--text-primary)]">Estado</span>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por tipo de lanzamiento">
               {(
@@ -181,7 +190,7 @@ export function HomeCatalogPage() {
                   type="button"
                   aria-pressed={releaseFilter === tab.key}
                   onClick={() => setReleaseFilter(tab.key)}
-                  className={`min-h-11 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
+                  className={`min-h-11 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
                     releaseFilter === tab.key
                       ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
                       : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
@@ -228,10 +237,20 @@ export function HomeCatalogPage() {
           />
         ) : null}
 
-        {moviesQuery.isSuccess && filteredItems.length > 0 ? (
+        {moviesQuery.isSuccess && gridItems.length > 0 ? (
           <>
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredItems.map((movie, idx) => (
+            {featuredMovie ? (
+              <div className="flex items-center justify-between gap-2 pt-2">
+                <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
+                  Mas peliculas en cartelera
+                </h2>
+                <span className="tabular-nums text-xs text-[var(--text-secondary)]">
+                  {moviesQuery.data.totalElements} disponibles
+                </span>
+              </div>
+            ) : null}
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {gridItems.map((movie, idx) => (
                 <MovieCard key={movie.id} movie={movie} priority={idx < 2 && !featuredMovie} />
               ))}
             </div>

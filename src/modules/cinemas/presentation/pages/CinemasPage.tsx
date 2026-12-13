@@ -106,7 +106,7 @@ export function CinemasPage() {
             {cinemasQuery.data.items.map((cinema) => (
               <Card key={cinema.id} className="flex flex-col overflow-hidden">
                 {cinema.img ? (
-                  <div className="aspect-[16/9] w-full bg-[var(--bg-subtle)]">
+                  <div className="aspect-[16/9] max-h-48 w-full overflow-hidden bg-[var(--bg-subtle)]">
                     <img
                       src={cinema.img}
                       alt={`Instalaciones de ${cinema.name}`}
