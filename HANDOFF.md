@@ -1,6 +1,6 @@
 # HANDOFF: Estado Vivo de Cinema Frontend
 
-Ultima actualizacion: 2026-12-05
+Ultima actualizacion: 2026-12-13
 Workspace: `E:\universidad\APP_WEB\cinema`
 Backend de referencia: `E:\universidad\APP_SPRING_BOOT\sistema` (`api-cinema`)
 
@@ -10,72 +10,64 @@ Backend de referencia: `E:\universidad\APP_SPRING_BOOT\sistema` (`api-cinema`)
 
 ## 1. En que tarea estamos hoy
 
-Validacion funcional de punta a punta (E2E) del frontend `Cinema` (`http://localhost:3000`) conectado a `api-cinema` (`http://localhost:8080`), cubriendo flujo completo de cliente (cartelera, funciones, mapa de butacas, reserva, Stripe) y panel administrativo (`/admin/*`).
+Bloque de mejoras UI/UX, formularios, OAuth2, modales de seguridad y panel administrativo completado, verificado en vivo y sincronizado en `origin/main` (`https://github.com/juan-martin2005/cinema.git`).
 
 ---
 
 ## 2. Que se completo
 
-- **Control de versiones y GitHub**: repositorio inicializado en `main` conectado a `https://github.com/juan-martin2005/cinema.git` (preservando el commit inicial remoto `770422c`), `.gitignore` endurecido para secretos y archivos locales, y codigo organizado en 8 commits atomicos bajo Conventional Commits v1.0.0.
-- **Gobernanza y documentacion**: `AGENTS.md`, `.agent/rules/` (arquitectura DDD/Hexagonal, diseno/accesibilidad, contrato `api-cinema`, calidad/pruebas) y `.agent/skills/` (4 skills del proyecto).
-- **Base tecnologica y build**: React 19, TypeScript strict (`5.8.3`), Vite 8 (`server.port: 3000`), Tailwind CSS v4 (`@tailwindcss/vite`), React Router v8 (`react-router`), TanStack Query v5, Zustand v5, React Hook Form + Zod v4, Axios, Radix UI (`dialog`, `tabs`, `dropdown-menu`), Phosphor Icons, Vitest + Testing Library + `axe-core` + ESLint (`jsx-a11y`).
-- **Arquitectura Clean + Hexagonal + DDD**:
-  - `src/shared/`: `AppError`, `PageResult`, `Money` (`PEN`), `LimaDateTime` (`America/Lima`), puertos `HttpClientPort` y `TokenStoragePort`, `AxiosHttpClient` (cola unica de renovacion `refreshToken` ante `401`), `errorNormalizer`, `BrowserTokenStorage`, stores (`themeStore`, `toastStore`) y componentes UI accesibles (`PosterImage`, `ModalDialog`, `DataStateView`, `ThemeToggle`, etc.).
-  - `src/modules/`: 8 contextos acotados (`auth`, `users`, `movies`, `cinemas`, `rooms`, `showtimes`, `bookings`, `payments`) conectados via Composition Root (`src/app/di/container.ts`) y `src/app/router/router.tsx`.
-- **Diseno claro/oscuro y accesibilidad**: paleta editorial calida sin neones ni guiones largos (`tokens.css`), script anti-flash en `index.html`, contraste WCAG AA/AAA verificado, `:focus-visible`, skip link, landmarks, navegacion por teclado en `SeatMapGrid` y distincion de estados por forma + icono + texto.
-- **Ajustes tras prueba en vivo contra `api-cinema`**:
-  - `HttpCinemaRepository.search` envia `city: ''` y `name: ''` cuando no hay filtros activos (evita `401` por `NULL` en PostgreSQL JPQL).
-  - `HomeCatalogPage` usa `<Select>` con los generos exactos del catalogo para coincidir con `LOWER(m.genre) = LOWER(:genre)`.
-  - `PosterImage` agrega fallback editorial accesible si falla la carga de un poster remoto.
+- **Correccion de login OAuth2 (Google y Facebook)**:
+  - `oauthSingleFlight.ts` + `OAuthCallbackPage.tsx` (intercambio unico bajo `<StrictMode>`), redireccion desde `/` con `?code=` o `?error=` en `PublicLayout.tsx`, y exclusion de `/api/auth/oauth/exchange` en `AxiosHttpClient.ts`.
+- **Formularios, contrasenas y traduccion de errores**:
+  - `PasswordInput.tsx` (mostrar/ocultar e indicador de fortaleza con 5 criterios: 8 a 72 caracteres, mayuscula, minuscula, numero y simbolo), `Confirmar contrasena` en `RegisterPage.tsx` (sin enviar `confirmPassword` en el DTO), asterisco obligatorio consistente en `Select.tsx` y `Textarea.tsx`, y `errorNormalizer.ts` con traduccion de mensajes frecuentes del backend al espanol.
+- **Tema claro/oscuro, SVGs OAuth y footer**:
+  - Transicion suave de `280ms` con `.theme-transitioning` (`themeStore.ts` + `global.css`), SVGs oficiales de Google/Facebook (`OAuthProviderButtons.tsx`), footer de 3 columnas (`PublicLayout.tsx`), `public/favicon.svg` (elimina el `404` en consola) y titulos dinamicos por ruta (`useDocumentTitle.ts`).
+- **Modales de confirmacion (`ConfirmDialog.tsx`)**:
+  - Confirmaciones de advertencia y seguridad en cierre de sesion (`PublicLayout` y `AdminLayout`), cambio de contrasena y vinculacion externa (`AccountSecurityPage`), reserva de butacas (`SeatSelectionPage`), cancelacion (`MyBookingsPage`, `BookingDetailPage`, `AdminBookingsPage`), conciliacion Stripe (`AdminBookingsPage`), creacion `ADMIN` y activacion/desactivacion de usuarios (`AdminUsersPage`), y eliminaciones en cines, formatos y salas.
+- **Mejoras UI/UX tras auditoria en vivo (cuenta admin `martin.gonzaless2005@gmail.com`)**:
+  - `PublicLayout.tsx`, `HomeCatalogPage.tsx`, `MovieCard.tsx`, `MovieDetailPage.tsx`, `CinemasPage.tsx`: header sin cortes en 2 lineas (`lg` breakpoint y `whitespace-nowrap`), barra de filtros alineada, sin duplicar la pelicula destacada en la grilla inicial, y carteles reducidos a grilla compacta (`grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5`, destacado `185px`, detalle `200px` y banner de cines `max-h-48`).
+  - `AdminLayout.tsx` y `AdminDashboardPage.tsx`: sesion + boton `Salir` en header admin, 7 metricas + accesos rapidos en grilla `4x2` y aviso si hay `0` funciones activas futuras.
+  - `AdminShowTimesPage.tsx`: columna **Pelicula**, badge `Activa` / `Pasada`, filtros por complejo/pelicula/vigencia, precarga real al editar, atajos de horario Lima y vista previa de fin estimado.
+  - `AdminMoviesPage.tsx`: buscador por titulo, filtro por genero y etiqueta, miniatura en tabla, vista previa en vivo del poster, botones rapidos `ATP` / `+14` / `+18` y `<datalist>` de generos.
+  - `AdminRoomsPage.tsx` + `SeatMapGrid.tsx` (`readOnly`): modal **Ver mapa**, filtro por complejo y botones de pasillo central/laterales al crear sala.
+  - `AdminUsersPage.tsx`: badge `Tu cuenta` y proteccion que deshabilita desactivar la propia cuenta, mas buscador y filtros por rol/estado.
+  - `AdminCinemasPage.tsx`: buscador por nombre/ciudad/direccion y vista previa de imagen en el modal.
+  - `MyBookingsPage.tsx`, `BookingDetailPage.tsx`, `AdminBookingsPage.tsx`: placeholder `BKG-77EFF24A`, filtros por estado y boton para copiar el codigo de reserva.
+- **Control de versiones**: cambios de este bloque organizados en 6 commits atomicos bajo Conventional Commits v1.0.0 y subidos a `origin/main` en `https://github.com/juan-martin2005/cinema.git`.
 - **Verificaciones recientes en verde**:
   - `npm.cmd run typecheck`: 0 errores.
   - `npm.cmd run lint`: 0 errores, 0 advertencias.
-  - `npm.cmd run test`: 8 archivos, 15 pruebas aprobadas (incluye `axe-core`).
-  - `npm.cmd run build`: compilacion limpia en `dist/`.
-  - Comprobacion en vivo: `http://localhost:3000` (`200`), `/api/movies` (`200`), `/api/cinemas/filtered?city=&name=` (`200`), `/api/show-times` (`200`), `/api/cinema-rooms` (`200`), `/api/seats/room/{id}` (`200`), `/api/bookings/showtime/{id}/occupied-seats` (`200`).
+  - `npm.cmd run test`: 13 archivos, 21 pruebas aprobadas (incluye `axe-core`, `<StrictMode>` OAuth y `errorNormalizer`).
+  - `npm.cmd run build`: compilacion limpia (`tsc -b && vite build`) en `dist/`.
+  - Comprobacion en vivo en navegador (`http://localhost:3000` + `http://localhost:8080`): login admin, cartelera, detalle, peliculas, funciones, mapa de sala y usuarios verificados con `0` errores de consola.
 
 ---
 
 ## 3. Decisiones clave
 
-- **Vite SPA en puerto `3000` (en lugar de Next.js)**: `api-cinema` es una API Spring Boot stateless con JWT Bearer y CORS configurado en `http://localhost:3000`; Vite evita un servidor BFF intermedio innecesario.
-- **Marca temporal**: usar **Cinema** con logotipo tipografico en `Fraunces` hasta contar con logotipo definitivo.
-- **Filtro `antislop`**: modo `during` activo durante todo el desarrollo; cero neones, cero glow, cero cifras inventadas y cero guiones largos (`\u2013` / `\u2014`).
-- **Hidratacion de sesion sin `/me`**: el backend no expone `/api/auth/me`; `jwtDecoder.ts` decodifica de forma segura (UTF-8 Base64URL) los claims firmados por `JwtService` (`sub`, `name`, `lastName`, `roles`, `verified`, `sessionVersion`, `exp`).
-- **Capa Anti-Corrupcion (ACL) obligatoria**: todas las asimetrias del backend (`creatAt` -> `createdAt`, `rooms` -> `room`, `rowLetter` vs `row`) se aislan exclusivamente en `infrastructure/`.
-- **Reglas de negocio**: moneda `PEN` (`S/`), IGV configurable (`VITE_TAX_RATE=0.18`), zona `America/Lima`, funciones validas de `10:00` a `22:59`, reservas de `1` a `10` asientos con al menos `35` minutos de antelacion.
+- **Vite SPA en puerto `3000`**: `api-cinema` usa JWT Bearer stateless y CORS en `http://localhost:3000`.
+- **Politica de contrasena fuerte**: 8 a 72 caracteres, mayuscula, minuscula, numero y simbolo en `RegisterPage`, `AccountSecurityPage` y `AdminUsersPage`; `LoginPage` sin reglas de complejidad para compatibilidad con cuentas existentes.
+- **Capa Anti-Corrupcion (ACL) y contratos estrictos**: `fail-on-unknown-properties: true` en backend; nunca enviar `confirmPassword` ni campos adicionales.
 
 ---
 
 ## 4. Que fallo o esta pendiente
 
-- **Funciones demo con fecha pasada**: las 25 funciones de `V1000__demo_catalog.sql` estan fechadas en `2026-08-20` (anteriores a `2026-12-05`). Por ello `GET /api/movies` devuelve `cinemas: []` hasta crear funciones con fecha futura.
-- **Stripe Sandbox sin claves locales**: si el backend no tiene `STRIPE_ENABLED=true` y claves de prueba, `POST /api/bookings/{id}/checkout` devuelve `503` (el frontend muestra el aviso sin simular exito).
-- **Tamano de bundle**: `vite build` genera `dist/assets/index-*.js` de `~801 kB` (aviso de chunk > 500 kB); falta aplicar code-splitting con `React.lazy` para `/admin/*` si se desea optimizar.
+- **Stripe Sandbox**: si el backend no tiene `STRIPE_ENABLED=true` y claves de prueba, `POST /api/bookings/{id}/checkout` devuelve `503`.
+- **Tamano de bundle**: `vite build` genera `dist/assets/index-*.js` de `~869 kB` (aviso de chunk > 500 kB); code-splitting con `React.lazy` en `/admin/*` sigue siendo opcional.
 
 ---
 
 ## 5. Trampas / intentos descartados
 
-1. **PowerShell `npm` / `npx` bloqueados**: en este Windows falla `npm.ps1` por ExecutionPolicy. Usar siempre `npm.cmd` y `npx.cmd`.
-2. **`GET /api/cinemas/filtered` sin parametros**: omitir `city` o `name` pasa `NULL` al `CONCAT('%', :city, '%')` en PostgreSQL y Spring devuelve `401`. **No** enviar `undefined`; enviar siempre `city: ''` y `name: ''`.
-3. **Filtro libre por texto en `genre`**: descartado porque `PostgreSqlMovieRepository` usa `LOWER(m.genre) = LOWER(:genre)` (igualdad exacta, no `LIKE`). Usar `<Select>` poblado desde el catalogo.
-4. **Versiones `typescript@7` y `eslint@10`**: descartadas por incompatibilidad de `peerDependencies` con `typescript-eslint@8` (`<6.1.0`) y `eslint-plugin-jsx-a11y@6` (`^9`). Mantener `typescript@^5.8.3` y `eslint@^9.39.5`.
-5. **Zod v4 `z.coerce.number()` con `zodResolver`**: genera error de tipo `unknown` vs `number` en `tsc -b`. Usar `z.number(...)` junto a `register('campo', { valueAsNumber: true })`.
-6. **`setState` sincrono dentro de `useEffect`**: rechazado por `eslint-plugin-react-hooks` v7 (`react-hooks/set-state-in-effect`). Derivar estado inicial o usar `query.state.dataUpdateCount` y ticks de intervalo.
-7. **Contratos estrictos (`fail-on-unknown-properties: true`)**:
-   - **No** enviar campos extra en ningun JSON.
-   - `POST /api/movies/create` y `PUT /api/movies/update/{id}` requieren `movieRequest` como `Blob(..., { type: 'application/json' })` dentro de `FormData`, **sin** fijar manualmente la cabecera `Content-Type`.
-   - `POST /api/email/verify-email` y `/resend-code` usan query params (`params`), no JSON body.
-   - `PUT /api/cinema-rooms/{id}` solo acepta `{ name }`.
-   - `GET /api/formats` exige Bearer token (no usar en vistas publicas; leer desde `CinemaResponseDto.formats`).
+1. **PowerShell `npm` / `npx` bloqueados**: usar siempre `npm.cmd` y `npx.cmd`.
+2. **Cuenta admin local**: en la base local el usuario admin esta registrado con doble `s` (`martin.gonzaless2005@gmail.com` / `admin1234`).
+3. **React 19 `<StrictMode>` + codigo OAuth2**: usar `runOAuthSingleFlight` para no consumir dos veces el `code` de un solo uso.
+4. **`eslint-plugin-react-hooks` v7**: evitar `setState` sincrono en `useEffect` y evitar desestructurar `register().ref` durante render.
 
 ---
 
 ## 6. Siguiente paso exacto
 
-1. Asegurar que Docker (`postgres`, `redis`, `mailpit`) y `api-cinema` corran en `http://localhost:8080`, y el frontend corra con `npm.cmd run dev` en `http://localhost:3000`.
-2. Iniciar sesion en `http://localhost:3000/auth/login` como `admin@example.test` y crear 2 o 3 funciones con fecha futura en `/admin/showtimes` (entre `10:00` y `22:59`) para que aparezcan horarios en `/movies/:id`.
-3. Ejecutar prueba E2E manual en tema claro, tema oscuro, teclado (`Tab`/`Enter`/`Escape`) y movil (`375px`): registro + OTP (Mailpit `http://localhost:18025`), seleccion de butacas, creacion de reserva, intento de checkout Stripe (o pago sandbox con Stripe CLI) y cancelacion.
-4. (Opcional tras validar E2E) Agregar code-splitting con `React.lazy` en rutas `/admin/*`, reemplazar nombre/logo si el usuario entrega branding final.
-5. Al concluir ese bloque, sobrescribir este `HANDOFF.md` y ejecutar `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run test` y `npm.cmd run build`.
+1. (Opcional) Agregar code-splitting con `React.lazy` en las rutas `/admin/*` para reducir el tamano del bundle inicial.
+2. (Opcional) Probar el flujo de pago sandbox completo en `/bookings/:id` cuando Stripe este configurado en el entorno local de `api-cinema`.
