@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Copy } from '@phosphor-icons/react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { container } from '@/app/di/container';
 import type { Booking } from '@/modules/bookings/domain/entities/Booking';
@@ -10,6 +11,7 @@ import { formatLimaDateTime } from '@/shared/domain/value-objects/LimaDateTime';
 import { Money } from '@/shared/domain/value-objects/Money';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
+import { ConfirmDialog } from '@/shared/presentation/components/ConfirmDialog';
 import {
   EmptyState,
   ErrorState,
@@ -19,20 +21,63 @@ import { Input } from '@/shared/presentation/components/Input';
 import { Pagination } from '@/shared/presentation/components/Pagination';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
 
+type PendingBookingAction =
+  | { type: 'reconcile'; booking: Booking }
+  | { type: 'cancel'; booking: Booking }
+  | null;
+
+type AdminBookingStatusFilter = 'all' | 'pending' | 'confirmed' | 'closed';
+
 export function AdminBookingsPage() {
   const queryClient = useQueryClient();
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [page, setPage] = useState(0);
   const [codeInput, setCodeInput] = useState('');
+  const [statusFilter, setStatusFilter] = useState<AdminBookingStatusFilter>('all');
   const [foundBooking, setFoundBooking] = useState<Booking | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingBookingAction>(null);
+  const [isProcessingAction, setIsProcessingAction] = useState(false);
 
   const bookingsQuery = useQuery({
     queryKey: ['admin-bookings', page],
     queryFn: () => container.bookings.admin.getPaginated(page, 15),
   });
+
+  const rows = useMemo(() => {
+    if (foundBooking) {
+      return [foundBooking];
+    }
+    const items = bookingsQuery.data?.items ?? [];
+    if (statusFilter === 'pending') {
+      return items.filter((b) => b.bookingStatus === 'PENDING');
+    }
+    if (statusFilter === 'confirmed') {
+      return items.filter((b) => b.bookingStatus === 'CONFIRMED' || b.bookingStatus === 'USED');
+    }
+    if (statusFilter === 'closed') {
+      return items.filter((b) => b.bookingStatus === 'CANCELLED' || b.bookingStatus === 'EXPIRED');
+    }
+    return items;
+  }, [foundBooking, bookingsQuery.data?.items, statusFilter]);
+
+  async function handleCopyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      pushToast({
+        variant: 'info',
+        title: 'Codigo copiado',
+        description: `Se copio ${code} al portapapeles.`,
+      });
+    } catch {
+      pushToast({
+        variant: 'warning',
+        title: 'No se pudo copiar',
+        description: `Copia manualmente el codigo: ${code}`,
+      });
+    }
+  }
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -40,6 +85,10 @@ export function AdminBookingsPage() {
     if (!code) {
       setFoundBooking(null);
       setSearchError(null);
+      return;
+    }
+    if (code.length < 3) {
+      setSearchError('Ingresa al menos 3 caracteres del codigo de reserva.');
       return;
     }
     setSearchError(null);
@@ -52,54 +101,58 @@ export function AdminBookingsPage() {
     }
   }
 
-  async function handleReconcile(id: string) {
-    setBusyId(id);
-    try {
-      const updated = await container.bookings.admin.confirmPayment(id);
-      if (foundBooking?.id === id) setFoundBooking(updated);
-      await queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
-      pushToast({
-        variant: 'success',
-        title: 'Pago conciliado',
-        description: `Reserva ${updated.code}: ${updated.bookingStatus}.`,
-      });
-    } catch (err) {
-      pushToast({
-        variant: 'error',
-        title: 'No se pudo confirmar',
-        description:
-          err instanceof AppError
-            ? err.message
-            : 'Stripe no ha confirmado un pago valido para esta reserva.',
-      });
-    } finally {
-      setBusyId(null);
-    }
-  }
+  async function handleConfirmPendingAction() {
+    if (!pendingAction) return;
+    setIsProcessingAction(true);
 
-  async function handleCancel(id: string) {
-    setBusyId(id);
+    if (pendingAction.type === 'reconcile') {
+      try {
+        const updated = await container.bookings.admin.confirmPayment(pendingAction.booking.id);
+        if (foundBooking?.id === pendingAction.booking.id) setFoundBooking(updated);
+        await queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
+        pushToast({
+          variant: 'success',
+          title: 'Pago conciliado',
+          description: `Reserva ${updated.code}: ${updated.bookingStatus}.`,
+        });
+        setPendingAction(null);
+      } catch (err) {
+        pushToast({
+          variant: 'error',
+          title: 'No se pudo confirmar',
+          description:
+            err instanceof AppError
+              ? err.message
+              : 'Stripe no ha confirmado un pago valido para esta reserva.',
+        });
+        setPendingAction(null);
+      } finally {
+        setIsProcessingAction(false);
+      }
+      return;
+    }
+
     try {
-      const updated = await container.bookings.cancel.execute(id);
-      if (foundBooking?.id === id) setFoundBooking(updated);
+      const updated = await container.bookings.cancel.execute(pendingAction.booking.id);
+      if (foundBooking?.id === pendingAction.booking.id) setFoundBooking(updated);
       await queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
       pushToast({
         variant: 'info',
         title: 'Reserva cancelada',
         description: `Estado del pago: ${updated.paymentStatus}.`,
       });
+      setPendingAction(null);
     } catch (err) {
       pushToast({
         variant: 'error',
         title: 'Error al cancelar',
         description: err instanceof AppError ? err.message : 'No fue posible cancelar.',
       });
+      setPendingAction(null);
     } finally {
-      setBusyId(null);
+      setIsProcessingAction(false);
     }
   }
-
-  const rows = foundBooking ? [foundBooking] : (bookingsQuery.data?.items ?? []);
 
   return (
     <div className="space-y-6">
@@ -111,42 +164,71 @@ export function AdminBookingsPage() {
         </p>
       </div>
 
-      <Card className="p-4">
-        <form onSubmit={handleSearch} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <Card className="space-y-4 p-4">
+        <form onSubmit={handleSearch} noValidate className="flex flex-col gap-3 sm:flex-row sm:items-start">
           <div className="flex-1">
             <Input
               label="Buscar por codigo de reserva"
-              placeholder="Ingresa el codigo exacto..."
+              placeholder="Ejemplo: BKG-77EFF24A"
               value={codeInput}
+              error={searchError ?? undefined}
               onChange={(e) => {
                 setCodeInput(e.target.value);
+                setSearchError(null);
                 if (!e.target.value.trim()) {
                   setFoundBooking(null);
-                  setSearchError(null);
                 }
               }}
             />
           </div>
-          <Button type="submit" variant="secondary">
-            Buscar
-          </Button>
-          {foundBooking ? (
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setCodeInput('');
-                setFoundBooking(null);
-                setSearchError(null);
-              }}
-            >
-              Ver todas
+          <div className="flex gap-2 sm:pt-7">
+            <Button type="submit" variant="secondary">
+              Buscar
             </Button>
-          ) : null}
+            {foundBooking ? (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setCodeInput('');
+                  setFoundBooking(null);
+                  setSearchError(null);
+                }}
+              >
+                Ver todas
+              </Button>
+            ) : null}
+          </div>
         </form>
-        {searchError ? (
-          <p role="alert" className="mt-2 text-sm text-[var(--status-error-fg)]">
-            {searchError}
-          </p>
+
+        {!foundBooking && bookingsQuery.isSuccess && bookingsQuery.data.items.length > 0 ? (
+          <div
+            className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-3"
+            role="group"
+            aria-label="Filtrar reservas en pagina actual"
+          >
+            {(
+              [
+                { key: 'all', label: 'Todas' },
+                { key: 'pending', label: 'Pendientes' },
+                { key: 'confirmed', label: 'Confirmadas' },
+                { key: 'closed', label: 'Canceladas / Expiradas' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                aria-pressed={statusFilter === tab.key}
+                onClick={() => setStatusFilter(tab.key)}
+                className={`min-h-10 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  statusFilter === tab.key
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         ) : null}
       </Card>
 
@@ -167,8 +249,23 @@ export function AdminBookingsPage() {
 
       {!bookingsQuery.isPending && rows.length === 0 ? (
         <EmptyState
-          title="Sin reservas registradas"
-          description="Las reservas realizadas por los clientes apareceran aqui."
+          title={
+            statusFilter === 'all'
+              ? 'Sin reservas registradas'
+              : 'No hay reservas con ese estado en esta pagina'
+          }
+          description={
+            statusFilter === 'all'
+              ? 'Las reservas realizadas por los clientes apareceran aqui.'
+              : 'Prueba limpiando el filtro o cambiando de pagina.'
+          }
+          action={
+            statusFilter !== 'all' ? (
+              <Button variant="secondary" onClick={() => setStatusFilter('all')}>
+                Ver todas
+              </Button>
+            ) : undefined
+          }
         />
       ) : null}
 
@@ -190,12 +287,22 @@ export function AdminBookingsPage() {
                   {rows.map((booking) => (
                     <tr key={booking.id}>
                       <td className="tabular-nums px-4 py-3 font-semibold">
-                        <Link
-                          to={`/bookings/${booking.id}`}
-                          className="text-[var(--accent-text)] hover:underline"
-                        >
-                          {booking.code}
-                        </Link>
+                        <div className="inline-flex items-center gap-2">
+                          <Link
+                            to={`/bookings/${booking.id}`}
+                            className="text-[var(--accent-text)] hover:underline"
+                          >
+                            {booking.code}
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyCode(booking.code)}
+                            aria-label={`Copiar codigo ${booking.code}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                          >
+                            <Copy size={13} aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                       <td className="tabular-nums px-4 py-3 text-[var(--text-secondary)]">
                         {formatLimaDateTime(booking.createdAt)}
@@ -215,8 +322,7 @@ export function AdminBookingsPage() {
                             <Button
                               variant="secondary"
                               size="sm"
-                              isLoading={busyId === booking.id}
-                              onClick={() => handleReconcile(booking.id)}
+                              onClick={() => setPendingAction({ type: 'reconcile', booking })}
                             >
                               Conciliar Stripe
                             </Button>
@@ -225,8 +331,7 @@ export function AdminBookingsPage() {
                             <Button
                               variant="danger"
                               size="sm"
-                              isLoading={busyId === booking.id}
-                              onClick={() => handleCancel(booking.id)}
+                              onClick={() => setPendingAction({ type: 'cancel', booking })}
                             >
                               Cancelar
                             </Button>
@@ -249,6 +354,44 @@ export function AdminBookingsPage() {
           ) : null}
         </>
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        onOpenChange={(open) => {
+          if (!open) setPendingAction(null);
+        }}
+        tone={pendingAction?.type === 'cancel' ? 'danger' : 'warning'}
+        title={
+          pendingAction?.type === 'cancel'
+            ? 'Cancelar reserva como administrador'
+            : 'Conciliar pago con Stripe'
+        }
+        description={
+          pendingAction?.type === 'cancel'
+            ? `Vas a cancelar la reserva ${pendingAction.booking.code}.`
+            : pendingAction
+              ? `Se consultara a Stripe para validar el pago de ${pendingAction.booking.code}.`
+              : ''
+        }
+        details={
+          pendingAction?.type === 'cancel'
+            ? [
+                'Se liberaran todas las butacas asociadas a esta reserva.',
+                'Si la reserva ya fue cobrada, el backend iniciara el reembolso correspondiente.',
+              ]
+            : [
+                'Si Stripe confirma que la sesion esta pagada, la reserva pasara a estado CONFIRMADA.',
+                'Si el pago no fue completado en Stripe, la operacion devolvera conflicto (409).',
+              ]
+        }
+        confirmLabel={
+          pendingAction?.type === 'cancel' ? 'Si, cancelar reserva' : 'Conciliar ahora'
+        }
+        cancelLabel="Volver"
+        isLoading={isProcessingAction}
+        loadingLabel="Procesando..."
+        onConfirm={handleConfirmPendingAction}
+      />
     </div>
   );
 }

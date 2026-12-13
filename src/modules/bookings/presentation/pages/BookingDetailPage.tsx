@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CreditCard } from '@phosphor-icons/react';
+import { ArrowLeft, Copy, CreditCard } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { container } from '@/app/di/container';
@@ -8,8 +8,8 @@ import { formatLimaDateTime } from '@/shared/domain/value-objects/LimaDateTime';
 import { Money } from '@/shared/domain/value-objects/Money';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
+import { ConfirmDialog } from '@/shared/presentation/components/ConfirmDialog';
 import { ErrorState, LoadingState } from '@/shared/presentation/components/DataStateView';
-import { ModalDialog } from '@/shared/presentation/components/ModalDialog';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
 import { isBookingCancellable, isBookingPayable } from '../../domain/rules/bookingRules';
 import { BookingStatusBadges } from '../components/BookingStatusBadges';
@@ -80,6 +80,23 @@ export function BookingDetailPage() {
     }
   }
 
+  async function handleCopyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      pushToast({
+        variant: 'info',
+        title: 'Codigo copiado',
+        description: `Se copio ${code} al portapapeles.`,
+      });
+    } catch {
+      pushToast({
+        variant: 'warning',
+        title: 'No se pudo copiar',
+        description: `Copia manualmente el codigo: ${code}`,
+      });
+    }
+  }
+
   if (bookingQuery.isPending) {
     return <LoadingState label="Cargando detalle de reserva..." />;
   }
@@ -119,9 +136,20 @@ export function BookingDetailPage() {
             <p className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
               Ticket de reserva
             </p>
-            <h1 className="tabular-nums font-display text-3xl font-bold text-[var(--text-primary)]">
-              {booking.code}
-            </h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="tabular-nums font-display text-3xl font-bold text-[var(--text-primary)]">
+                {booking.code}
+              </h1>
+              <button
+                type="button"
+                onClick={() => void handleCopyCode(booking.code)}
+                aria-label={`Copiar codigo ${booking.code}`}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span>Copiar</span>
+              </button>
+            </div>
             <BookingStatusBadges
               bookingStatus={booking.bookingStatus}
               paymentStatus={booking.paymentStatus}
@@ -236,26 +264,25 @@ export function BookingDetailPage() {
         </div>
       </Card>
 
-      <ModalDialog
+      <ConfirmDialog
         open={cancelOpen}
         onOpenChange={setCancelOpen}
-        title="Confirmar cancelacion"
-        description={`Se cancelara la reserva ${booking.code}. Esta accion no se puede deshacer.`}
-      >
-        <div className="mt-4 flex flex-wrap justify-end gap-3">
-          <Button variant="secondary" onClick={() => setCancelOpen(false)}>
-            Volver
-          </Button>
-          <Button
-            variant="danger"
-            isLoading={isCancelling}
-            loadingLabel="Cancelando..."
-            onClick={handleCancel}
-          >
-            Si, cancelar reserva
-          </Button>
-        </div>
-      </ModalDialog>
+        tone="danger"
+        title="Confirmar cancelacion de reserva"
+        description={`Se cancelara definitivamente la reserva ${booking.code}.`}
+        details={[
+          'Se liberaran las butacas asignadas a este ticket.',
+          booking.paymentStatus === 'PAID'
+            ? 'Como el ticket ya figura pagado, se solicitara el reembolso automatico en Stripe.'
+            : 'No podras retomar el pago de este ticket despues de cancelarlo.',
+          'Esta accion no se puede deshacer.',
+        ]}
+        confirmLabel="Si, cancelar reserva"
+        cancelLabel="Volver"
+        isLoading={isCancelling}
+        loadingLabel="Cancelando..."
+        onConfirm={handleCancel}
+      />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { env } from '@/shared/infrastructure/config/env';
 import { Badge } from '@/shared/presentation/components/Badge';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
+import { ConfirmDialog } from '@/shared/presentation/components/ConfirmDialog';
 import { ErrorState, LoadingState } from '@/shared/presentation/components/DataStateView';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
 import {
@@ -36,6 +37,7 @@ export function SeatSelectionPage() {
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const showTimeQuery = useQuery({
@@ -88,7 +90,7 @@ export function SeatSelectionPage() {
     });
   }
 
-  async function handleCreateBooking() {
+  function handleRequestBooking() {
     if (!showTimeId) return;
 
     if (!isAuthenticated) {
@@ -96,12 +98,19 @@ export function SeatSelectionPage() {
       return;
     }
 
+    setConfirmOpen(true);
+  }
+
+  async function handleCreateBooking() {
+    if (!showTimeId) return;
+
     setIsSubmitting(true);
     try {
       const booking = await container.bookings.create.execute({
         showTimeId,
         seatIds: selectedSeatIds,
       });
+      setConfirmOpen(false);
       try {
         window.sessionStorage.setItem(LAST_PENDING_BOOKING_KEY, booking.id);
       } catch {
@@ -110,10 +119,11 @@ export function SeatSelectionPage() {
       pushToast({
         variant: 'success',
         title: 'Reserva creada',
-        description: `Codigo ${booking.code}. Tienes 30 minutos para completar el pago.`,
+        description: `Codigo ${booking.code}. Completa el pago antes de que expire la reserva.`,
       });
       navigate(`/bookings/${booking.id}`);
     } catch (err) {
+      setConfirmOpen(false);
       const appErr = err instanceof AppError ? err : null;
       if (appErr?.isConflict()) {
         setSelectedSeatIds([]);
@@ -277,13 +287,32 @@ export function SeatSelectionPage() {
               disabled={!bookable || selectedSeats.length === 0}
               isLoading={isSubmitting}
               loadingLabel="Creando reserva..."
-              onClick={handleCreateBooking}
+              onClick={handleRequestBooking}
             >
               {isAuthenticated ? 'Confirmar reserva' : 'Iniciar sesion para reservar'}
             </Button>
           </Card>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        tone="warning"
+        title="Confirmar reserva de butacas"
+        description="Se bloquearan tus butacas temporalmente para pasar al pago en Stripe."
+        details={[
+          `Butacas (${selectedSeats.length}): ${selectedSeats.map((s) => s.label).join(', ')}`,
+          `Funcion: ${formatLimaShortDate(showTime.startTime)} a las ${formatLimaTime(showTime.startTime)} (${showTime.room.name})`,
+          `Total estimado: ${Money.pen(estimate.total).format()} (incluye IGV)`,
+          'Si no completas el pago dentro del plazo limite, la reserva expirara automaticamente.',
+        ]}
+        confirmLabel="Confirmar y continuar"
+        cancelLabel="Revisar butacas"
+        isLoading={isSubmitting}
+        loadingLabel="Reservando..."
+        onConfirm={handleCreateBooking}
+      />
     </div>
   );
 }
