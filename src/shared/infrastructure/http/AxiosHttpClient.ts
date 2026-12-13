@@ -11,6 +11,15 @@ interface RetryableConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
 }
 
+function isPublicAuthUrl(url: string): boolean {
+  return (
+    url.includes('/api/auth/login') ||
+    url.includes('/api/auth/register') ||
+    url.includes('/api/auth/refreshToken') ||
+    url.includes('/api/auth/oauth/exchange')
+  );
+}
+
 export class AxiosHttpClient implements HttpClientPort {
   private readonly client: AxiosInstance;
   private readonly baseUrl: string;
@@ -40,9 +49,12 @@ export class AxiosHttpClient implements HttpClientPort {
 
   private setupInterceptors(): void {
     this.client.interceptors.request.use((config) => {
-      const accessToken = this.tokenStorage.getAccessToken();
-      if (accessToken) {
-        config.headers.Authorization = `Bearer ${accessToken}`;
+      const url = config.url ?? '';
+      if (!isPublicAuthUrl(url)) {
+        const accessToken = this.tokenStorage.getAccessToken();
+        if (accessToken) {
+          config.headers.Authorization = `Bearer ${accessToken}`;
+        }
       }
       return config;
     });
@@ -54,10 +66,7 @@ export class AxiosHttpClient implements HttpClientPort {
         const status = error.response?.status;
         const url = original?.url ?? '';
 
-        const isAuthEndpoint =
-          url.includes('/api/auth/login') ||
-          url.includes('/api/auth/register') ||
-          url.includes('/api/auth/refreshToken');
+        const isAuthEndpoint = isPublicAuthUrl(url);
 
         if (status === 401 && original && !original._retry && !isAuthEndpoint) {
           const refreshToken = this.tokenStorage.getRefreshToken();

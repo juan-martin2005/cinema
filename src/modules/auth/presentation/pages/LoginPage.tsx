@@ -5,15 +5,17 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { container } from '@/app/di/container';
 import { AppError } from '@/shared/domain/errors/AppError';
-import { env } from '@/shared/infrastructure/config/env';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
 import { Input } from '@/shared/presentation/components/Input';
+import { PasswordInput } from '@/shared/presentation/components/PasswordInput';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
+import { emailSchema } from '@/shared/presentation/validation/formValidators';
+import { OAuthProviderButtons } from '../components/OAuthProviderButtons';
 import { useAuthStore } from '../stores/authStore';
 
 const loginSchema = z.object({
-  email: z.string().trim().email('Ingresa un correo electronico valido.'),
+  email: emailSchema,
   password: z.string().min(1, 'Ingresa tu contrasena.'),
 });
 
@@ -33,6 +35,8 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
   });
 
   async function onSubmit(values: LoginFormValues) {
@@ -84,9 +88,8 @@ export function LoginPage() {
             {...register('email')}
           />
 
-          <Input
+          <PasswordInput
             label="Contrasena"
-            type="password"
             autoComplete="current-password"
             required
             error={errors.password?.message}
@@ -104,20 +107,7 @@ export function LoginPage() {
           <span className="h-px flex-1 bg-[var(--border-subtle)]" aria-hidden="true" />
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <a
-            href={`${env.apiBaseUrl}/oauth2/authorization/google`}
-            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-          >
-            Google
-          </a>
-          <a
-            href={`${env.apiBaseUrl}/oauth2/authorization/facebook`}
-            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-          >
-            Facebook
-          </a>
-        </div>
+        <OAuthProviderButtons mode="login" />
 
         <div className="mt-6 space-y-2 border-t border-[var(--border-subtle)] pt-4 text-sm text-[var(--text-secondary)]">
           <p>

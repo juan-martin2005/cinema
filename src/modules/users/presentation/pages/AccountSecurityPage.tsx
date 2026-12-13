@@ -1,30 +1,34 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { useNavigate } from 'react-router';
 import { z } from 'zod';
 import { container } from '@/app/di/container';
+import { OAuthProviderButtons } from '@/modules/auth/presentation/components/OAuthProviderButtons';
 import { useAuthStore } from '@/modules/auth/presentation/stores/authStore';
 import { AppError } from '@/shared/domain/errors/AppError';
 import { env } from '@/shared/infrastructure/config/env';
 import { Badge } from '@/shared/presentation/components/Badge';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
-import { Input } from '@/shared/presentation/components/Input';
+import { ConfirmDialog } from '@/shared/presentation/components/ConfirmDialog';
+import { PasswordInput } from '@/shared/presentation/components/PasswordInput';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
+import { strongPasswordSchema } from '@/shared/presentation/validation/formValidators';
 
 const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Ingresa tu contrasena actual.'),
-    newPassword: z
-      .string()
-      .min(8, 'La nueva contrasena debe tener al menos 8 caracteres.')
-      .max(72, 'La nueva contrasena no puede superar los 72 caracteres.'),
+    newPassword: strongPasswordSchema,
     confirmNewPassword: z.string().min(1, 'Confirma tu nueva contrasena.'),
   })
   .refine((data) => data.newPassword === data.confirmNewPassword, {
     message: 'Las contrasenas nuevas no coinciden.',
     path: ['confirmNewPassword'],
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: 'La nueva contrasena debe ser distinta a la actual.',
+    path: ['newPassword'],
   });
 
 type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
@@ -33,20 +37,46 @@ export function AccountSecurityPage() {
   const { user, clearSession } = useAuthStore();
   const pushToast = useToastStore((s) => s.pushToast);
   const navigate = useNavigate();
+
   const [serverError, setServerError] = useState<string | null>(null);
+  const [pendingPasswordValues, setPendingPasswordValues] = useState<ChangePasswordValues | null>(
+    null,
+  );
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [providerToLink, setProviderToLink] = useState<'google' | 'facebook' | null>(null);
 
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    control,
+    reset,
+    formState: { errors },
   } = useForm<ChangePasswordValues>({
     resolver: zodResolver(changePasswordSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
+    defaultValues: {
+      currentPassword: '',
+      newPassword: '',
+      confirmNewPassword: '',
+    },
   });
 
-  async function onSubmit(values: ChangePasswordValues) {
+  const newPasswordValue = useWatch({ control, name: 'newPassword', defaultValue: '' });
+
+  function onRequestPasswordChange(values: ChangePasswordValues) {
+    setServerError(null);
+    setPendingPasswordValues(values);
+  }
+
+  async function handleConfirmPasswordChange() {
+    if (!pendingPasswordValues) return;
+    setIsUpdatingPassword(true);
     setServerError(null);
     try {
-      const msg = await container.users.changePassword.execute(values);
+      const msg = await container.users.changePassword.execute(pendingPasswordValues);
+      setPendingPasswordValues(null);
+      reset();
       clearSession();
       pushToast({
         variant: 'success',
@@ -57,7 +87,17 @@ export function AccountSecurityPage() {
     } catch (err) {
       const appErr = err instanceof AppError ? err : null;
       setServerError(appErr?.message ?? 'No fue posible actualizar la contrasena.');
+      setPendingPasswordValues(null);
+    } finally {
+      setIsUpdatingPassword(false);
     }
+  }
+
+  function handleConfirmLinkProvider() {
+    if (!providerToLink) return;
+    const targetUrl = `${env.apiBaseUrl}/oauth2/authorization/${providerToLink}`;
+    setProviderToLink(null);
+    window.location.assign(targetUrl);
   }
 
   return (
@@ -126,36 +166,34 @@ export function AccountSecurityPage() {
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-5 space-y-4">
-          <Input
+        <form onSubmit={handleSubmit(onRequestPasswordChange)} noValidate className="mt-5 space-y-4">
+          <PasswordInput
             label="Contrasena actual"
-            type="password"
             autoComplete="current-password"
             required
             error={errors.currentPassword?.message}
             {...register('currentPassword')}
           />
 
-          <Input
+          <PasswordInput
             label="Nueva contrasena"
-            type="password"
             autoComplete="new-password"
             required
-            hint="Entre 8 y 72 caracteres."
+            showRequirements
+            currentValue={newPasswordValue}
             error={errors.newPassword?.message}
             {...register('newPassword')}
           />
 
-          <Input
+          <PasswordInput
             label="Confirmar nueva contrasena"
-            type="password"
             autoComplete="new-password"
             required
             error={errors.confirmNewPassword?.message}
             {...register('confirmNewPassword')}
           />
 
-          <Button type="submit" isLoading={isSubmitting} loadingLabel="Guardando...">
+          <Button type="submit" isLoading={isUpdatingPassword} loadingLabel="Guardando...">
             Actualizar contrasena
           </Button>
         </form>
@@ -166,23 +204,54 @@ export function AccountSecurityPage() {
           Vincular acceso externo
         </h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Conecta Google o Facebook a esta cuenta iniciando el flujo mientras mantienes tu sesion activa.
+          Conecta Google o Facebook a esta cuenta iniciando el flujo mientras mantienes tu sesion
+          activa.
         </p>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <a
-            href={`${env.apiBaseUrl}/oauth2/authorization/google`}
-            className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-          >
-            Vincular con Google
-          </a>
-          <a
-            href={`${env.apiBaseUrl}/oauth2/authorization/facebook`}
-            className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-          >
-            Vincular con Facebook
-          </a>
+        <div className="mt-4">
+          <OAuthProviderButtons mode="link" onSelectProvider={(p) => setProviderToLink(p)} />
         </div>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(pendingPasswordValues)}
+        onOpenChange={(open) => {
+          if (!open) setPendingPasswordValues(null);
+        }}
+        tone="security"
+        confirmVariant="danger"
+        title="Confirmar cambio de contrasena"
+        description="Esta accion actualizara tu clave de acceso y cerrara todas tus sesiones activas."
+        details={[
+          'Se revocaran todas las sesiones abiertas en otros navegadores o dispositivos.',
+          'Al finalizar, deberas volver a iniciar sesion con tu nueva contrasena.',
+        ]}
+        confirmLabel="Si, actualizar contrasena"
+        cancelLabel="Cancelar"
+        isLoading={isUpdatingPassword}
+        loadingLabel="Actualizando..."
+        onConfirm={handleConfirmPasswordChange}
+      />
+
+      <ConfirmDialog
+        open={Boolean(providerToLink)}
+        onOpenChange={(open) => {
+          if (!open) setProviderToLink(null);
+        }}
+        tone="security"
+        title={
+          providerToLink === 'google'
+            ? 'Vincular cuenta de Google'
+            : 'Vincular cuenta de Facebook'
+        }
+        description="Te redirigiremos al proveedor externo para autorizar la vinculacion con tu perfil."
+        details={[
+          'Asegurate de autorizar una cuenta externa que utilice el mismo correo verificado.',
+          'Solo completa el proceso si reconoces este dispositivo y navegador.',
+        ]}
+        confirmLabel="Continuar al proveedor"
+        cancelLabel="Cancelar"
+        onConfirm={handleConfirmLinkProvider}
+      />
     </div>
   );
 }

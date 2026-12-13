@@ -1,45 +1,57 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { container } from '@/app/di/container';
 import { AppError } from '@/shared/domain/errors/AppError';
+import type { TokenPair } from '@/shared/domain/ports/TokenStoragePort';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
 import { ErrorState, LoadingState } from '@/shared/presentation/components/DataStateView';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
 import { useAuthStore } from '../stores/authStore';
+import { runOAuthSingleFlight } from '../utils/oauthSingleFlight';
 
 export function OAuthCallbackPage() {
   const [searchParams] = useSearchParams();
-  const code = searchParams.get('code');
+  const code = searchParams.get('code')?.trim() ?? '';
+  const oauthError = searchParams.get('error');
   const navigate = useNavigate();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const initialAuthenticatedRef = useRef(isAuthenticated);
   const setSessionTokens = useAuthStore((s) => s.setSessionTokens);
   const pushToast = useToastStore((s) => s.pushToast);
 
-  const [errorMessage, setErrorMessage] = useState<string | null>(() =>
-    code ? null : 'No se recibio ningun codigo de autorizacion OAuth2 en la URL.',
-  );
+  const [errorMessage, setErrorMessage] = useState<string | null>(() => {
+    if (oauthError) {
+      return 'El proveedor externo rechazo o cancelo la autorizacion.';
+    }
+    return code ? null : 'No se recibio ningun codigo de autorizacion OAuth2 en la URL.';
+  });
   const [needsManualLink, setNeedsManualLink] = useState(false);
 
   useEffect(() => {
-    if (!code) {
+    if (!code || oauthError) {
       return;
     }
 
     let cancelled = false;
+    const wasAuthenticated = initialAuthenticatedRef.current;
+    const cacheKey = `${wasAuthenticated ? 'link' : 'exchange'}:${code}`;
 
-    async function processCode(authCode: string) {
+    const exchangePromise = runOAuthSingleFlight(cacheKey, () =>
+      wasAuthenticated
+        ? container.auth.linkOAuth.execute(code)
+        : container.auth.exchangeOAuth.execute(code),
+    );
+
+    async function resolveExchange(promise: Promise<TokenPair>) {
       try {
-        const tokens = isAuthenticated
-          ? await container.auth.linkOAuth.execute(authCode)
-          : await container.auth.exchangeOAuth.execute(authCode);
-
+        const tokens = await promise;
         if (cancelled) return;
         setSessionTokens(tokens);
         pushToast({
           variant: 'success',
-          title: isAuthenticated ? 'Cuenta vinculada' : 'Sesion iniciada',
-          description: isAuthenticated
+          title: wasAuthenticated ? 'Cuenta vinculada' : 'Sesion iniciada',
+          description: wasAuthenticated
             ? 'Tu proveedor externo quedo vinculado a tu cuenta.'
             : 'Autenticacion externa completada.',
         });
@@ -56,15 +68,16 @@ export function OAuthCallbackPage() {
       }
     }
 
-    void processCode(code);
+    void resolveExchange(exchangePromise);
     return () => {
       cancelled = true;
     };
-  }, [code, isAuthenticated, navigate, pushToast, setSessionTokens]);
+  }, [code, oauthError, navigate, pushToast, setSessionTokens]);
 
   if (!errorMessage) {
     return (
-      <div className="mx-auto max-w-md py-8">
+      <div className="mx-auto max-w-md space-y-4 py-8">
+        <h1 className="sr-only">Completando autenticacion externa</h1>
         <LoadingState label="Validando acceso externo..." />
       </div>
     );

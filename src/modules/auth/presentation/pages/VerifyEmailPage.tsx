@@ -9,10 +9,14 @@ import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
 import { Input } from '@/shared/presentation/components/Input';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
+import { emailSchema } from '@/shared/presentation/validation/formValidators';
 
 const verifySchema = z.object({
-  email: z.string().trim().email('Ingresa un correo valido.'),
-  code: z.string().trim().min(4, 'Ingresa el codigo recibido por correo.'),
+  email: emailSchema,
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'El codigo debe tener exactamente 6 digitos numericos.'),
 });
 
 type VerifyFormValues = z.infer<typeof verifySchema>;
@@ -30,9 +34,12 @@ export function VerifyEmailPage() {
     register,
     handleSubmit,
     getValues,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<VerifyFormValues>({
     resolver: zodResolver(verifySchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
     defaultValues: { email: initialEmail, code: '' },
   });
 
@@ -61,11 +68,11 @@ export function VerifyEmailPage() {
   }
 
   async function handleResend() {
-    const email = getValues('email').trim();
-    if (!email) {
-      setServerError('Ingresa tu correo electronico para reenviar el codigo.');
+    const validEmail = await trigger('email');
+    if (!validEmail) {
       return;
     }
+    const email = getValues('email').trim();
     setServerError(null);
     setIsResending(true);
     try {
@@ -92,7 +99,7 @@ export function VerifyEmailPage() {
             Verificar correo
           </h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            Ingresa el codigo de verificacion enviado a tu correo. Tienes hasta 5 intentos por codigo.
+            Ingresa el codigo de 6 digitos enviado a tu correo. Tienes hasta 5 intentos por codigo.
           </p>
         </div>
 
@@ -109,6 +116,7 @@ export function VerifyEmailPage() {
           <Input
             label="Correo electronico"
             type="email"
+            autoComplete="email"
             required
             error={errors.email?.message}
             {...register('email')}
@@ -117,7 +125,11 @@ export function VerifyEmailPage() {
           <Input
             label="Codigo de verificacion"
             required
+            inputMode="numeric"
+            maxLength={6}
+            autoComplete="one-time-code"
             placeholder="Ejemplo: 482910"
+            hint="Codigo numerico de 6 digitos (expira en 5 minutos)."
             className="tabular-nums"
             error={errors.code?.message}
             {...register('code')}

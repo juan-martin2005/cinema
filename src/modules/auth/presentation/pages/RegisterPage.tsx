@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { container } from '@/app/di/container';
@@ -8,17 +8,27 @@ import { AppError } from '@/shared/domain/errors/AppError';
 import { Button } from '@/shared/presentation/components/Button';
 import { Card } from '@/shared/presentation/components/Card';
 import { Input } from '@/shared/presentation/components/Input';
+import { PasswordInput } from '@/shared/presentation/components/PasswordInput';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
+import {
+  emailSchema,
+  personNameSchema,
+  strongPasswordSchema,
+} from '@/shared/presentation/validation/formValidators';
+import { OAuthProviderButtons } from '../components/OAuthProviderButtons';
 
-const registerSchema = z.object({
-  name: z.string().trim().min(1, 'El nombre es obligatorio.'),
-  lastName: z.string().trim().min(1, 'El apellido es obligatorio.'),
-  email: z.string().trim().email('Ingresa un correo electronico valido.'),
-  password: z
-    .string()
-    .min(8, 'La contrasena debe tener al menos 8 caracteres.')
-    .max(72, 'La contrasena no puede superar los 72 caracteres.'),
-});
+const registerSchema = z
+  .object({
+    name: personNameSchema('El nombre'),
+    lastName: personNameSchema('El apellido'),
+    email: emailSchema,
+    password: strongPasswordSchema,
+    confirmPassword: z.string().min(1, 'Confirma tu contrasena.'),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: 'Las contrasenas no coinciden.',
+    path: ['confirmPassword'],
+  });
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
@@ -31,15 +41,32 @@ export function RegisterPage() {
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
+    defaultValues: {
+      name: '',
+      lastName: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+    },
   });
+
+  const passwordValue = useWatch({ control, name: 'password', defaultValue: '' });
 
   async function onSubmit(values: RegisterFormValues) {
     setServerError(null);
     try {
-      const msg = await container.auth.register.execute(values);
+      const msg = await container.auth.register.execute({
+        name: values.name,
+        lastName: values.lastName,
+        email: values.email,
+        password: values.password,
+      });
       pushToast({
         variant: 'success',
         title: 'Cuenta registrada',
@@ -111,20 +138,36 @@ export function RegisterPage() {
             {...register('email')}
           />
 
-          <Input
+          <PasswordInput
             label="Contrasena"
-            type="password"
             autoComplete="new-password"
             required
-            hint="Entre 8 y 72 caracteres."
+            showRequirements
+            currentValue={passwordValue}
             error={errors.password?.message}
             {...register('password')}
+          />
+
+          <PasswordInput
+            label="Confirmar contrasena"
+            autoComplete="new-password"
+            required
+            error={errors.confirmPassword?.message}
+            {...register('confirmPassword')}
           />
 
           <Button type="submit" className="w-full" isLoading={isSubmitting} loadingLabel="Registrando...">
             Crear cuenta y enviar codigo
           </Button>
         </form>
+
+        <div className="my-6 flex items-center gap-3">
+          <span className="h-px flex-1 bg-[var(--border-subtle)]" aria-hidden="true" />
+          <span className="text-xs font-medium text-[var(--text-secondary)]">O registrate con</span>
+          <span className="h-px flex-1 bg-[var(--border-subtle)]" aria-hidden="true" />
+        </div>
+
+        <OAuthProviderButtons mode="register" />
 
         <p className="mt-6 border-t border-[var(--border-subtle)] pt-4 text-sm text-[var(--text-secondary)]">
           ¿Ya tienes una cuenta verificada?{' '}
