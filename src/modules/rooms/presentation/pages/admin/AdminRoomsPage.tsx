@@ -6,6 +6,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { container } from '@/app/di/container';
 import type { CinemaRoom, CreateSeatInput } from '@/modules/rooms/domain/entities/RoomAndSeat';
+import { RoomSeatLayoutEditor } from '@/modules/rooms/presentation/components/RoomSeatLayoutEditor';
 import { SeatMapGrid } from '@/modules/rooms/presentation/components/SeatMapGrid';
 import { AppError } from '@/shared/domain/errors/AppError';
 import { Badge } from '@/shared/presentation/components/Badge';
@@ -22,6 +23,11 @@ import { ModalDialog } from '@/shared/presentation/components/ModalDialog';
 import { Select } from '@/shared/presentation/components/Select';
 import { useToastStore } from '@/shared/presentation/stores/toastStore';
 
+const MIN_ROWS = 9;
+const MAX_ROWS = 20;
+const MIN_COLS = 11;
+const MAX_COLS = 20;
+
 const createRoomSchema = z.object({
   cinemaId: z.string().min(1, 'Selecciona un complejo.'),
   name: z
@@ -32,13 +38,13 @@ const createRoomSchema = z.object({
   rowCount: z
     .number({ message: 'Ingresa un numero valido.' })
     .int('Debe ser un numero entero.')
-    .min(1, 'Debe haber al menos 1 fila.')
-    .max(16, 'Maximo 16 filas.'),
+    .min(MIN_ROWS, `Debe haber al menos ${MIN_ROWS} filas.`)
+    .max(MAX_ROWS, `Maximo ${MAX_ROWS} filas.`),
   colCount: z
     .number({ message: 'Ingresa un numero valido.' })
     .int('Debe ser un numero entero.')
-    .min(1, 'Debe haber al menos 1 columna.')
-    .max(16, 'Maximo 16 columnas.'),
+    .min(MIN_COLS, `Debe haber al menos ${MIN_COLS} columnas.`)
+    .max(MAX_COLS, `Maximo ${MAX_COLS} columnas.`),
 });
 
 const renameRoomSchema = z.object({
@@ -53,8 +59,8 @@ type CreateRoomFormValues = z.infer<typeof createRoomSchema>;
 type RenameRoomFormValues = z.infer<typeof renameRoomSchema>;
 
 function buildGridSeats(rowCount: number, colsCount: number, disabledCells: Set<string>): CreateSeatInput[] {
-  const safeRows = Math.min(16, Math.max(1, Number.isFinite(rowCount) ? rowCount : 1));
-  const safeCols = Math.min(16, Math.max(1, Number.isFinite(colsCount) ? colsCount : 1));
+  const safeRows = Math.min(MAX_ROWS, Math.max(MIN_ROWS, Number.isFinite(rowCount) ? rowCount : MIN_ROWS));
+  const safeCols = Math.min(MAX_COLS, Math.max(MIN_COLS, Number.isFinite(colsCount) ? colsCount : MIN_COLS));
   const seats: CreateSeatInput[] = [];
   for (let r = 0; r < safeRows; r += 1) {
     const rowLetter = String.fromCharCode(65 + r);
@@ -115,8 +121,8 @@ export function AdminRoomsPage() {
     defaultValues: {
       cinemaId: '',
       name: '',
-      rowCount: 4,
-      colCount: 8,
+      rowCount: MIN_ROWS,
+      colCount: MIN_COLS,
     },
   });
 
@@ -129,10 +135,10 @@ export function AdminRoomsPage() {
     },
   });
 
-  const watchedRows = useWatch({ control: createForm.control, name: 'rowCount', defaultValue: 4 });
-  const watchedCols = useWatch({ control: createForm.control, name: 'colCount', defaultValue: 8 });
-  const clampedRows = Math.min(16, Math.max(1, Number.isFinite(watchedRows) ? watchedRows : 1));
-  const clampedCols = Math.min(16, Math.max(1, Number.isFinite(watchedCols) ? watchedCols : 1));
+  const watchedRows = useWatch({ control: createForm.control, name: 'rowCount', defaultValue: MIN_ROWS });
+  const watchedCols = useWatch({ control: createForm.control, name: 'colCount', defaultValue: MIN_COLS });
+  const clampedRows = Math.min(MAX_ROWS, Math.max(MIN_ROWS, Number.isFinite(watchedRows) ? watchedRows : MIN_ROWS));
+  const clampedCols = Math.min(MAX_COLS, Math.max(MIN_COLS, Number.isFinite(watchedCols) ? watchedCols : MIN_COLS));
 
   const cinemaNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -157,8 +163,8 @@ export function AdminRoomsPage() {
     createForm.reset({
       cinemaId: cinemasQuery.data?.[0]?.id ?? '',
       name: '',
-      rowCount: 4,
-      colCount: 8,
+      rowCount: MIN_ROWS,
+      colCount: MIN_COLS,
     });
     setAisleCells(new Set());
     setSeatsError(null);
@@ -179,6 +185,21 @@ export function AdminRoomsPage() {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      return next;
+    });
+  }
+
+  function setCellAisle(posX: number, posY: number, isAisle: boolean) {
+    setSeatsError(null);
+    const key = `${posX}-${posY}`;
+    setAisleCells((prev) => {
+      const currentlyAisle = prev.has(key);
+      if (currentlyAisle === isAisle) {
+        return prev;
+      }
+      const next = new Set(prev);
+      if (isAisle) next.add(key);
+      else next.delete(key);
       return next;
     });
   }
@@ -410,7 +431,7 @@ export function AdminRoomsPage() {
             ? cinemaNameMap.get(inspectingRoom.cinemaId) ?? undefined
             : undefined
         }
-        maxWidthClass="max-w-3xl"
+        maxWidthClass="max-w-4xl"
       >
         {inspectSeatsQuery.isPending ? <LoadingState label="Cargando mapa de asientos..." /> : null}
         {inspectSeatsQuery.isError ? (
@@ -446,7 +467,7 @@ export function AdminRoomsPage() {
         open={createOpen}
         onOpenChange={setCreateOpen}
         title="Crear sala y distribucion de butacas"
-        maxWidthClass="max-w-3xl"
+        maxWidthClass="max-w-4xl"
       >
         {formError ? (
           <div
@@ -484,100 +505,37 @@ export function AdminRoomsPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <Input
-              label="Filas (1 a 16)"
+              label={`Filas (${MIN_ROWS} a ${MAX_ROWS})`}
               type="number"
-              min={1}
-              max={16}
+              min={MIN_ROWS}
+              max={MAX_ROWS}
               required
               error={createForm.formState.errors.rowCount?.message}
               {...createForm.register('rowCount', { valueAsNumber: true })}
             />
             <Input
-              label="Columnas (1 a 16)"
+              label={`Columnas (${MIN_COLS} a ${MAX_COLS})`}
               type="number"
-              min={1}
-              max={16}
+              min={MIN_COLS}
+              max={MAX_COLS}
               required
               error={createForm.formState.errors.colCount?.message}
               {...createForm.register('colCount', { valueAsNumber: true })}
             />
           </div>
 
-          <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-              <span>Haz clic en una casilla o usa un patron rapido para definir pasillos.</span>
-              <span className="tabular-nums font-semibold text-[var(--text-primary)]">
-                Total butacas: {previewSeats.length}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={clampedCols < 3}
-                onClick={applyCenterAisle}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
-              >
-                Pasillo central
-              </button>
-              <button
-                type="button"
-                disabled={clampedCols < 5}
-                onClick={applySideAisles}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
-              >
-                Pasillos laterales
-              </button>
-              <button
-                type="button"
-                onClick={clearAisles}
-                className="rounded-md border border-[var(--border-subtle)] bg-transparent px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-              >
-                Limpiar pasillos
-              </button>
-            </div>
-
-            <div className="overflow-x-auto pt-1">
-              <div className="inline-flex flex-col gap-1.5">
-                {Array.from({ length: clampedRows }, (_, rIdx) => {
-                  const rowLetter = String.fromCharCode(65 + rIdx);
-                  const posY = rIdx + 1;
-                  return (
-                    <div key={rowLetter} className="flex items-center gap-1.5">
-                      <span className="w-5 text-center text-xs font-bold text-[var(--text-secondary)]">
-                        {rowLetter}
-                      </span>
-                      {Array.from({ length: clampedCols }, (__, cIdx) => {
-                        const posX = cIdx + 1;
-                        const isAisle = aisleCells.has(`${posX}-${posY}`);
-                        return (
-                          <button
-                            key={`${posX}-${posY}`}
-                            type="button"
-                            onClick={() => toggleAisleCell(posX, posY)}
-                            aria-pressed={!isAisle}
-                            aria-label={`Fila ${rowLetter}, columna ${posX}, ${isAisle ? 'pasillo vacio' : 'butaca activa'}`}
-                            className={`h-8 w-8 rounded border text-[11px] font-semibold tabular-nums ${
-                              isAisle
-                                ? 'border-dashed border-[var(--border-strong)] bg-transparent text-[var(--text-secondary)]'
-                                : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                            }`}
-                          >
-                            {isAisle ? ' ' : posX}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            {seatsError ? (
-              <p role="alert" className="text-xs font-medium text-[var(--status-error-fg)]">
-                {seatsError}
-              </p>
-            ) : null}
-          </div>
+          <RoomSeatLayoutEditor
+            rows={clampedRows}
+            cols={clampedCols}
+            aisleCells={aisleCells}
+            activeSeatsCount={previewSeats.length}
+            error={seatsError}
+            onToggleCell={toggleAisleCell}
+            onSetCellAisle={setCellAisle}
+            onApplyCenterAisle={applyCenterAisle}
+            onApplySideAisles={applySideAisles}
+            onClearAisles={clearAisles}
+          />
 
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>

@@ -35,6 +35,10 @@ describe('SeatMapGrid', () => {
     await user.click(freeSeat);
     expect(onToggle).toHaveBeenCalledWith('s3');
 
+    const seatGroup = screen.getByRole('group', { name: 'Mapa de butacas de la sala' });
+    const screenBar = screen.getByTestId('room-screen-bar');
+    expect(seatGroup).toContainElement(screenBar);
+
     const results = await axe.run(container);
     expect(results.violations).toEqual([]);
   });

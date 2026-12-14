@@ -134,34 +134,45 @@ export function SeatMapGrid({
         </div>
       ) : null}
 
-      <div className="mx-auto max-w-md text-center">
-        <div className="mx-auto h-2 w-full rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
-        <p className="mt-2 text-xs font-semibold tracking-widest text-[var(--text-secondary)] uppercase">
-          Pantalla
-        </p>
-      </div>
-
       <div
         ref={gridRef}
         role="group"
         aria-label="Mapa de butacas de la sala"
-        className="overflow-x-auto pb-2"
+        className="flex overflow-x-auto pb-2"
       >
-        <div className="mx-auto inline-flex min-w-full flex-col items-center gap-2.5 px-2">
-          {rows.map((row) => (
-            <div key={row.y} className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="w-6 shrink-0 text-center text-xs font-bold text-[var(--text-secondary)]"
-              >
-                {row.rowLabel}
-              </span>
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                {xPositions.map((x) => {
-                  const seat = row.seatsByX.get(x);
-                  if (!seat) {
-                    return <span key={`aisle-${row.y}-${x}`} className="h-10 w-10 sm:h-11 sm:w-11" aria-hidden="true" />;
-                  }
+        <div className="m-auto inline-flex flex-col gap-5 px-2">
+          <div className="px-8 text-center" data-testid="room-screen-bar">
+            <div className="h-2 w-full rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
+            <p className="mt-2 text-xs font-semibold tracking-widest text-[var(--text-secondary)] uppercase">
+              Pantalla
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            {rows.map((row) => (
+              <div key={row.y} className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="w-6 shrink-0 text-center text-xs font-bold text-[var(--text-secondary)]"
+                >
+                  {row.rowLabel}
+                </span>
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  {xPositions.map((x) => {
+                    const seat = row.seatsByX.get(x);
+                    if (!seat) {
+                      return (
+                        <span
+                          key={`aisle-${row.y}-${x}`}
+                          className={
+                            readOnly
+                              ? 'h-9 w-9 shrink-0 sm:h-10 sm:w-10'
+                              : 'h-10 w-10 shrink-0 sm:h-11 sm:w-11'
+                          }
+                          aria-hidden="true"
+                        />
+                      );
+                    }
 
                   const isOccupied = occupiedSet.has(seat.label);
                   const isSelected = selectedSet.has(seat.id);
@@ -237,6 +248,7 @@ export function SeatMapGrid({
               </span>
             </div>
           ))}
+          </div>
         </div>
       </div>
 
