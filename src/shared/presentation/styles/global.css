@@ -76,6 +76,37 @@ html.theme-transitioning *::after {
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
+@keyframes cinema-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: cinema-fade-in 180ms ease-out both;
+}
+
+@keyframes cinema-zoom-from-origin {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--zoom-origin-x, 0px), var(--zoom-origin-y, 0px), 0)
+      scale(var(--zoom-origin-scale, 0.35));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-zoom-from-origin {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  animation: cinema-zoom-from-origin 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
